@@ -27,8 +27,19 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var eventSink: EventChannel.EventSink? = null
+    private var myLiveSink: ((Map<String, Any?>) -> Unit)? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+
+    override fun onResume() {
+        super.onResume()
+        NativeEventStore.isActivityResumed = true
+    }
+
+    override fun onPause() {
+        NativeEventStore.isActivityResumed = false
+        super.onPause()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -42,16 +53,19 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                     eventSink = events
-                    NativeEventStore.liveSink = { event ->
+                    val sinkFn: (Map<String, Any?>) -> Unit = { event ->
                         mainHandler.post {
                             eventSink?.success(event)
                         }
                     }
+                    myLiveSink = sinkFn
+                    NativeEventStore.liveSink = sinkFn
                 }
 
                 override fun onCancel(arguments: Any?) {
                     eventSink = null
-                    NativeEventStore.liveSink = null
+                    NativeEventStore.clearLiveSinkIfMatches(myLiveSink)
+                    myLiveSink = null
                 }
             })
 
@@ -157,6 +171,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     put("taskId", call.argument<String>("taskId") ?: "")
                     put("title", call.argument<String>("title") ?: "")
                     put("remark", call.argument<String>("remark") ?: "")
+                    put("originalMessage", call.argument<String>("originalMessage") ?: "")
+                    put("eventTimeText", call.argument<String>("eventTimeText") ?: "")
                     put("sourceLabel", call.argument<String>("sourceLabel") ?: "")
                     put("sender", call.argument<String>("sender") ?: "")
                     put("triggerAtMs", (call.argument<Number>("triggerAtMs") ?: 0L).toLong())
@@ -182,6 +198,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     put("taskId", call.argument<String>("taskId") ?: "demo")
                     put("title", call.argument<String>("title") ?: "Help to Watch Reminder")
                     put("remark", call.argument<String>("remark") ?: "")
+                    put("originalMessage", call.argument<String>("originalMessage") ?: "")
+                    put("eventTimeText", call.argument<String>("eventTimeText") ?: "")
                     put("sourceLabel", call.argument<String>("sourceLabel") ?: "Message")
                     put("sender", call.argument<String>("sender") ?: "")
                     put("speakAloud", call.argument<Boolean>("speakAloud") ?: true)
@@ -215,6 +233,38 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     tts?.language = if (lang == "zh") Locale.SIMPLIFIED_CHINESE else Locale.US
                     tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "htw_speak")
                 }
+                result.success(true)
+            }
+
+            "openUrl" -> {
+                val url = call.argument<String>("url")?.trim() ?: ""
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    try {
+                        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(browserIntent)
+                        result.success(true)
+                    } catch (_: Throwable) {
+                        result.success(false)
+                    }
+                } else {
+                    result.success(false)
+                }
+            }
+
+            "clearNotificationDedupe" -> {
+                MessageNotificationListener.clearDedupeCache()
+                result.success(true)
+            }
+
+            "requestRebindNotificationListener" -> {
+                try {
+                    if (isNotificationListenerEnabled()) {
+                        val cn = ComponentName(applicationContext, MessageNotificationListener::class.java)
+                        android.service.notification.NotificationListenerService.requestRebind(cn)
+                    }
+                } catch (_: Throwable) {}
                 result.success(true)
             }
 
@@ -255,7 +305,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
-        NativeEventStore.liveSink = null
+        NativeEventStore.clearLiveSinkIfMatches(myLiveSink)
+        myLiveSink = null
         tts?.shutdown()
         super.onDestroy()
     }

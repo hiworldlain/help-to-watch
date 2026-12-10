@@ -147,6 +147,8 @@ class NativePlatformBridge {
     required String taskId,
     required String title,
     required String remark,
+    String originalMessage = '',
+    String eventTimeText = '',
     required String sourceLabel,
     required String sender,
     required int triggerAtMs,
@@ -161,6 +163,8 @@ class NativePlatformBridge {
         'taskId': taskId,
         'title': title,
         'remark': remark,
+        'originalMessage': originalMessage,
+        'eventTimeText': eventTimeText,
         'sourceLabel': sourceLabel,
         'sender': sender,
         'triggerAtMs': triggerAtMs,
@@ -184,6 +188,8 @@ class NativePlatformBridge {
     required String taskId,
     required String title,
     required String remark,
+    String originalMessage = '',
+    String eventTimeText = '',
     required String sourceLabel,
     required String sender,
     required bool speakAloud,
@@ -197,6 +203,8 @@ class NativePlatformBridge {
           'taskId': taskId,
           'title': title,
           'remark': remark,
+          'originalMessage': originalMessage,
+          'eventTimeText': eventTimeText,
           'sourceLabel': sourceLabel,
           'sender': sender,
           'speakAloud': speakAloud,
@@ -206,7 +214,9 @@ class NativePlatformBridge {
       } else if (isWindows) {
         await _channel.invokeMethod('startCallAlert', {
           'title': title,
-          'body': remark.isNotEmpty ? remark : title,
+          'body': remark.isNotEmpty
+              ? remark
+              : (originalMessage.isNotEmpty ? originalMessage : title),
           'wavPath': windowsWavPath ?? '',
           'speakText': speakAloud ? _buildSpokenText(title, remark, sender, languageCode) : '',
           'languageCode': languageCode,
@@ -282,6 +292,37 @@ class NativePlatformBridge {
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Opens an HTTP/HTTPS URL in the platform's default browser (direct APK/installer download or GitHub Release page).
+  Future<bool> openUrl(String url) async {
+    final trimmed = url.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      return false;
+    }
+    try {
+      if (isAndroid || isWindows) {
+        final ok = await _channel.invokeMethod<bool>('openUrl', {'url': trimmed});
+        return ok == true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Clears native notification dedupe cache on Android so re-tested messages are captured cleanly.
+  Future<void> clearNotificationDedupe() async {
+    if (!isAndroid) return;
+    try {
+      await _channel.invokeMethod('clearNotificationDedupe');
+    } catch (_) {}
+  }
+
+  /// Requests Android to immediately rebind NotificationListenerService after permission grant.
+  Future<void> requestRebindNotificationListener() async {
+    if (!isAndroid) return;
+    try {
+      await _channel.invokeMethod('requestRebindNotificationListener');
+    } catch (_) {}
   }
 
   static String _buildSpokenText(

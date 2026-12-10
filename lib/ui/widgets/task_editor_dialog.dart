@@ -158,39 +158,56 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                 style: Theme.of(context).textTheme.labelLarge,
               ),
               const SizedBox(height: 8),
-              SegmentedButton<AlertMode>(
-                segments: [
-                  ButtonSegment(
-                    value: AlertMode.call,
-                    icon: const Icon(Icons.ring_volume_rounded, size: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    selected: _alertMode == AlertMode.call,
+                    avatar: const Icon(Icons.ring_volume_rounded, size: 16),
                     label: Text(s.alertCall),
+                    onSelected: (_) => setState(() => _alertMode = AlertMode.call),
                   ),
-                  ButtonSegment(
-                    value: AlertMode.notice,
-                    icon: const Icon(Icons.notifications_rounded, size: 16),
+                  ChoiceChip(
+                    selected: _alertMode == AlertMode.notice,
+                    avatar: const Icon(Icons.notifications_rounded, size: 16),
                     label: Text(s.alertNotice),
+                    onSelected: (_) => setState(() => _alertMode = AlertMode.notice),
                   ),
-                  ButtonSegment(
-                    value: AlertMode.silent,
-                    icon: const Icon(Icons.note_rounded, size: 16),
+                  ChoiceChip(
+                    selected: _alertMode == AlertMode.silent,
+                    avatar: const Icon(Icons.note_rounded, size: 16),
                     label: Text(s.alertSilent),
+                    onSelected: (_) => setState(() => _alertMode = AlertMode.silent),
                   ),
                 ],
-                selected: {_alertMode},
-                onSelectionChanged: (set) =>
-                    setState(() => _alertMode = set.first),
               ),
               const SizedBox(height: 14),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
-                  Expanded(
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.alarm_rounded),
-                      title: Text(s.alarmTime),
-                      subtitle: Text(formattedTime),
-                      onTap: _pickDateTime,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.alarm_rounded, size: 20),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.alarmTime,
+                            style: Theme.of(context).textTheme.labelMedium,
+                          ),
+                          Text(
+                            formattedTime,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                   FilledButton.tonalIcon(
                     onPressed: _pickDateTime,

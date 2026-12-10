@@ -196,8 +196,31 @@ class S {
   String get noticeThresholdLabel => zh ? '触发“普通通知提醒”最低分数' : 'Notice Alert Threshold Score';
   String get leadMinutesLabel => zh ? '默认提前提醒分钟数' : 'Default Advance Lead Time (min)';
 
+  // Call-Style Alarm & Voice
   String get alarmSection => zh ? '来电提醒与语音播报' : 'Call-Style Alarm & Voice Readout';
   String get voiceReadoutLabel => zh ? '响铃时语音播报任务和备注 (TTS)' : 'Read task & remark aloud during alarm (TTS)';
   String get vibrationLabel => zh ? '响铃震动（Android）' : 'Vibrate while ringing (Android)';
   String get snoozeMinutesLabel => zh ? '默认推迟时间（分钟）' : 'Default Snooze Duration (min)';
+
+  // Version & GitHub Update Sync
+  String get updateSection => zh ? '版本更新（同步 GitHub main）' : 'Updates (GitHub main Sync)';
+  String get updateDesc => zh
+      ? '自动检测 GitHub 仓库最新 Release 与 main 分支提交，有新版时提醒并直链下载安装包。'
+      : 'Checks GitHub Releases and the main branch for newer builds and links directly to the latest installer/APK.';
+  String get currentVersionLabel => zh ? '当前版本' : 'Current Version';
+  String get latestReleaseLabel => zh ? 'GitHub 最新正式版' : 'Latest GitHub Release';
+  String get latestMainLabel => zh ? 'GitHub main 最新提交' : 'Latest main Commit';
+  String get checkUpdateNow => zh ? '检查 GitHub 更新' : 'Check for Updates';
+  String get checkingUpdates => zh ? '正在连接 GitHub 检查...' : 'Checking GitHub...';
+  String get upToDate => zh ? '已是最新版本！' : 'You are up to date!';
+  String get updateAvailableTitle => zh ? '发现新版本可更新' : 'Update Available';
+  String get downloadUpdate => zh ? '立即下载更新' : 'Download Update';
+  String get openReleases => zh ? '打开 GitHub 发布页' : 'Open Releases';
+  String get openMainBranch => zh ? '查看 main 分支' : 'View main';
+  String get autoCheckUpdatesLabel => zh ? '启动时自动检查 GitHub 更新' : 'Auto-check GitHub for updates on startup';
+  String get resetFilters => zh ? '重置筛选条件' : 'Reset Filters';
+  String get hiddenByFilters => zh
+      ? '当前筛选条件隐藏了已捕获的消息，点击下方按钮显示全部。'
+      : 'Captured messages are currently hidden by active filters. Tap below to show all.';
+  String get regeneratePin => zh ? '随机强 PIN' : 'Random PIN';
 }

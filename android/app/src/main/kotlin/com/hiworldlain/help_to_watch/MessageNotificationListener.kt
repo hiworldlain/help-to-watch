@@ -14,7 +14,13 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class MessageNotificationListener : NotificationListenerService() {
 
-    private val recentFingerprints = ConcurrentHashMap<String, Long>()
+    companion object {
+        private val recentFingerprints = ConcurrentHashMap<String, Long>()
+
+        fun clearDedupeCache() {
+            recentFingerprints.clear()
+        }
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return

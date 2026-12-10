@@ -2,7 +2,7 @@ name: CI - Analyze, Test & Build (Android + Windows x64)
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, 'release/**' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
@@ -36,10 +36,10 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release
+      - run: flutter build apk --release --dart-define=APP_VERSION=1.1.0 --dart-define=GIT_SHA=${{ github.sha }}
       - uses: actions/upload-artifact@v4
         with:
-          name: help-to-watch-android-apk
+          name: help-to-watch-v1.1.0-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
 
   build-windows:
@@ -54,12 +54,12 @@ jobs:
           cache: true
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get
-      - run: flutter build windows --release
+      - run: flutter build windows --release --dart-define=APP_VERSION=1.1.0 --dart-define=GIT_SHA=${{ github.sha }}
       - name: Package Portable ZIP
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath dist\HelpToWatch-windows-x64-portable.zip -Force
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath dist\HelpToWatch-v1.1.0-windows-x64-portable.zip -Force
       - name: Build Windows Installer (Inno Setup)
         shell: pwsh
         run: |
@@ -67,8 +67,8 @@ jobs:
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          & $iscc /DAppVersion=1.0.0 installer\windows_setup.iss
+          & $iscc /DAppVersion=1.1.0 installer\windows_setup.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: help-to-watch-windows-x64
+          name: help-to-watch-v1.1.0-windows-x64
           path: dist/*

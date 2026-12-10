@@ -271,6 +271,22 @@ void WindowsBridge::HandleMethodCall(
     return;
   }
 
+  if (method == "openUrl" && args != nullptr) {
+    std::string url_utf8 = GetStringArg(*args, "url", "");
+    bool is_http = url_utf8.rfind("https://", 0) == 0 ||
+                   url_utf8.rfind("http://", 0) == 0;
+    if (!is_http) {
+      result->Success(flutter::EncodableValue(false));
+      return;
+    }
+    std::wstring url_wide = Utf8ToWide(url_utf8);
+    HINSTANCE exec_res = ::ShellExecuteW(hwnd_, L"open", url_wide.c_str(),
+                                         nullptr, nullptr, SW_SHOWNORMAL);
+    bool opened = reinterpret_cast<INT_PTR>(exec_res) > 32;
+    result->Success(flutter::EncodableValue(opened));
+    return;
+  }
+
   result->NotImplemented();
 }
 
