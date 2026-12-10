@@ -8,13 +8,15 @@ Monitor **WeChat, QQ, WhatsApp, Instagram, Facebook/Messenger, and Email (Gmail,
 
 ## Download Ready-to-Install Software
 
-Grab the latest builds directly from [**GitHub Releases**](https://github.com/hiworldlain/help-to-watch/releases):
+Grab the latest builds directly from [**GitHub Releases (Latest)**](https://github.com/hiworldlain/help-to-watch/releases/latest):
 
 | Platform | Download File | Notes |
 | :--- | :--- | :--- |
-| **Windows x64 (Installer)** | `HelpToWatch-v1.0.0-windows-x64-setup.exe` | Standard Windows installer with Start Menu & Desktop shortcut |
-| **Windows x64 (Portable)** | `HelpToWatch-v1.0.0-windows-x64-portable.zip` | Extract anywhere and run `help_to_watch.exe` |
-| **Android (8.0+)** | `HelpToWatch-v1.0.0-android.apk` | Signed APK — enable "Install unknown apps" to install |
+| **Windows x64 (Installer)** | `HelpToWatch-v1.1.0-windows-x64-setup.exe` | Standard Windows installer with Start Menu & Desktop shortcut |
+| **Windows x64 (Portable)** | `HelpToWatch-v1.1.0-windows-x64-portable.zip` | Extract anywhere and run `help_to_watch.exe` |
+| **Android (8.0+)** | `HelpToWatch-v1.1.0-android.apk` | Signed APK — enable "Install unknown apps" to install |
+
+> **Built-in GitHub Update Checker:** Both Windows and Android versions automatically check GitHub Releases and the `main` branch for newer versions and provide a 1-tap **Download Update** button inside the app.
 
 ---
 

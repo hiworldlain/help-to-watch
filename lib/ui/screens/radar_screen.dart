@@ -25,11 +25,23 @@ class _RadarScreenState extends State<RadarScreen> {
   bool _usefulOnly = false;
   String _search = '';
 
+  bool get _hasActiveFilters =>
+      _sourceFilter != null || _usefulOnly || _search.trim().isNotEmpty;
+
+  void _resetFilters() {
+    setState(() {
+      _sourceFilter = null;
+      _usefulOnly = false;
+      _search = '';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
     final zh = c.settings.isZh;
     final s = S(zh);
+    final isNarrow = MediaQuery.sizeOf(context).width < 600;
 
     final query = _search.trim().toLowerCase();
     final filtered = c.messages.where((m) {
@@ -45,51 +57,69 @@ class _RadarScreenState extends State<RadarScreen> {
 
     return Scaffold(
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+        padding: EdgeInsets.fromLTRB(isNarrow ? 14 : 20, 14, isNarrow ? 14 : 20, 96),
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          // Responsive title row (Expanded text prevents mobile English overflow!)
+          Row(
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.radar_rounded, color: Color(0xFF38BDF8)),
-                  const SizedBox(width: 8),
-                  Text(
-                    s.radarTitle,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                  ),
-                ],
+              const Icon(Icons.radar_rounded, color: Color(0xFF38BDF8)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  s.radarTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: (isNarrow
+                          ? Theme.of(context).textTheme.titleLarge
+                          : Theme.of(context).textTheme.headlineSmall)
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
               ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      final count = c.clearNoiseMessages();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            zh ? '已清理 $count 条低价值消息' : 'Cleared $count low-priority messages',
-                          ),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.cleaning_services_rounded, size: 17),
-                    label: Text(s.clearNoise),
-                  ),
-                  FilledButton.icon(
-                    onPressed: () => MessageTesterSheet.show(context, c),
-                    icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                    label: Text(s.simulateMessage),
-                  ),
-                ],
+              IconButton(
+                tooltip: s.refresh,
+                onPressed: () => c.onAppResumed(),
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // Action buttons bar
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: () async {
+                  await MessageTesterSheet.show(context, c);
+                  if (mounted && _hasActiveFilters) {
+                    _resetFilters();
+                  }
+                },
+                icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+                label: Text(s.simulateMessage),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final count = c.clearNoiseMessages();
+                  // Reset filters so newly captured messages are always visible immediately
+                  if (_hasActiveFilters) {
+                    _resetFilters();
+                  }
+                  await c.onAppResumed();
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        zh
+                            ? '已清理 $count 条低价值消息（后续新消息将继续正常检测）'
+                            : 'Cleared $count low-priority messages (live detection remains active)',
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.cleaning_services_rounded, size: 16),
+                label: Text(s.clearNoise),
               ),
             ],
           ),
@@ -111,9 +141,12 @@ class _RadarScreenState extends State<RadarScreen> {
             runSpacing: 6,
             children: [
               FilterChip(
-                selected: _sourceFilter == null,
-                label: Text(s.all),
-                onSelected: (_) => setState(() => _sourceFilter = null),
+                selected: _sourceFilter == null && !_usefulOnly,
+                label: Text('${s.all} (${c.messages.length})'),
+                onSelected: (_) => setState(() {
+                  _sourceFilter = null;
+                  _usefulOnly = false;
+                }),
               ),
               ...MessageSource.monitorableSources.map(
                 (src) => FilterChip(
@@ -128,7 +161,7 @@ class _RadarScreenState extends State<RadarScreen> {
               FilterChip(
                 selected: _usefulOnly,
                 avatar: const Icon(Icons.star_rounded, size: 15),
-                label: Text(s.usefulOnly),
+                label: Text('${s.usefulOnly} (${c.usefulMessageCount})'),
                 onSelected: (v) => setState(() => _usefulOnly = v),
               ),
             ],
@@ -138,16 +171,31 @@ class _RadarScreenState extends State<RadarScreen> {
           if (filtered.isEmpty)
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(28),
+                padding: const EdgeInsets.all(24),
                 child: Column(
                   children: [
-                    const Icon(Icons.inbox_rounded, size: 44),
+                    Icon(
+                      _hasActiveFilters && c.messages.isNotEmpty
+                          ? Icons.filter_list_off_rounded
+                          : Icons.inbox_rounded,
+                      size: 42,
+                    ),
                     const SizedBox(height: 10),
                     Text(
-                      s.radarEmpty,
+                      _hasActiveFilters && c.messages.isNotEmpty
+                          ? s.hiddenByFilters
+                          : s.radarEmpty,
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
+                    if (_hasActiveFilters && c.messages.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      FilledButton.tonalIcon(
+                        onPressed: _resetFilters,
+                        icon: const Icon(Icons.clear_all_rounded, size: 18),
+                        label: Text(s.resetFilters),
+                      ),
+                    ],
                   ],
                 ),
               ),

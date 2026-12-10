@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:help_to_watch/main.dart';
+import 'package:help_to_watch/models/message_source.dart';
 import 'package:help_to_watch/services/app_controller.dart';
+import 'package:help_to_watch/ui/widgets/call_alarm_overlay.dart';
 
 void main() {
-  testWidgets('HelpToWatchApp renders dashboard, toggles EN/中文, and rings Call-Style Alarm',
+  testWidgets(
+      'HelpToWatchApp renders desktop dashboard, toggles EN/中文, and rings Call-Style Alarm',
       (WidgetTester tester) async {
     final controller = AppController();
     await controller.init(inMemory: true);
@@ -14,25 +17,141 @@ void main() {
     await tester.pumpWidget(HelpToWatchApp(controller: controller));
     await tester.pumpAndSettle();
 
-    // Verify English default UI renders cleanly
     expect(find.text('Help to Watch'), findsWidgets);
     expect(find.text('Test Call Alarm'), findsOneWidget);
 
-    // Trigger Call-Style Alarm overlay and verify controls appear
     await tester.tap(find.text('Test Call Alarm'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('HELP TO WATCH · IMPORTANT REMINDER CALL'), findsOneWidget);
     expect(find.text('Accept & Mark Done'), findsOneWidget);
 
-    // Accept and dismiss call alarm overlay
     await tester.tap(find.text('Accept & Mark Done'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('HELP TO WATCH · IMPORTANT REMINDER CALL'), findsNothing);
 
-    // Switch live to Simplified Chinese via the navigation rail button
     await tester.tap(find.text('中文'));
     await tester.pumpAndSettle();
     expect(find.text('帮我看 Help to Watch'), findsWidgets);
     expect(find.text('体验来电提醒'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Call-Style Alarm is 100% opaque full-screen and displays real extracted message content',
+      (WidgetTester tester) async {
+    final controller = AppController();
+    await controller.init(inMemory: true);
+    addTearDown(controller.dispose);
+
+    // Ingest a real extracted message first
+    await controller.ingestRawMessage(
+      source: MessageSource.wechat,
+      sender: 'Director Wang',
+      body: 'Urgent: Bring Q4 audit files tomorrow at 3:30pm for the board meeting!',
+      skipDedupe: true,
+    );
+
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    await tester.pumpWidget(HelpToWatchApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    // Tap "Test Call Alarm" -> must ring using the REAL extracted task & original message
+    await tester.tap(find.text('Test Call Alarm'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(CallAlarmOverlay), findsOneWidget);
+    expect(find.text('Director Wang'), findsOneWidget);
+    expect(
+      find.textContaining('Bring Q4 audit files tomorrow at 3:30pm'),
+      findsWidgets,
+    );
+
+    // Verify backdrop Material & gradient stops are 100% opaque (alpha == 1.0, no translucent green film!)
+    final material = tester.widget<Material>(
+      find.descendant(
+        of: find.byType(CallAlarmOverlay),
+        matching: find.byType(Material),
+      ).first,
+    );
+    expect(material.color?.a, 1.0);
+
+    final backdrop = tester.widget<Container>(
+      find.byKey(const Key('call_alarm_opaque_backdrop')),
+    );
+    final grad = (backdrop.decoration as BoxDecoration).gradient as LinearGradient;
+    for (final col in grad.colors) {
+      expect(col.a, 1.0);
+    }
+
+    // Accepting the call clears the overlay completely AND marks the extracted task done
+    await tester.tap(find.text('Accept & Mark Done'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(CallAlarmOverlay), findsNothing);
+    expect(controller.activeTasks, isEmpty);
+    expect(controller.completedTasks.length, 1);
+  });
+
+  testWidgets(
+      'Mobile 360px English & Chinese screens render with zero overflow and Clear Low-Priority keeps displaying new messages',
+      (WidgetTester tester) async {
+    final controller = AppController();
+    await controller.init(inMemory: true);
+    addTearDown(controller.dispose);
+
+    // Narrow Android phone viewport (360 x 780)
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    await tester.pumpWidget(HelpToWatchApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    // Navigate to Radar screen in English -> verify "Cross-Platform Message Radar" fits cleanly with no overflow
+    await tester.tap(find.text('Radar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cross-Platform Message Radar'), findsOneWidget);
+
+    // Ingest a low-priority message, tap Clear Low-Priority, then ingest a new message and verify it shows!
+    await controller.ingestRawMessage(
+      source: MessageSource.qq,
+      sender: 'QQ OTP',
+      body: 'Your verification code is 112233',
+      skipDedupe: true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('QQ OTP'), findsOneWidget);
+
+    await tester.tap(find.text('Clear Low-Priority'));
+    await tester.pumpAndSettle();
+    expect(find.text('QQ OTP'), findsNothing);
+
+    await controller.ingestRawMessage(
+      source: MessageSource.wechat,
+      sender: 'Alex',
+      body: 'Urgent meeting tomorrow at 3:30pm!',
+      skipDedupe: true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Alex'), findsOneWidget);
+
+    // Check Remarks, Sources, and Settings (including GitHub Update section) at 360px in English
+    await tester.tap(find.text('Remarks'));
+    await tester.pumpAndSettle();
+    expect(find.text('My Remarks & Follow-up Notes'), findsOneWidget);
+
+    await tester.tap(find.text('Sources'));
+    await tester.pumpAndSettle();
+    expect(find.text('Message Sources & Device Sync'), findsOneWidget);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Updates (GitHub main Sync)'), findsOneWidget);
+    expect(find.text('Check for Updates'), findsOneWidget);
+
+    // Switch to Simplified Chinese on mobile and verify Radar & Settings render cleanly
+    await tester.tap(find.text('中文'));
+    await tester.pumpAndSettle();
+    expect(find.text('版本更新（同步 GitHub main）'), findsOneWidget);
+
+    await tester.tap(find.text('消息雷达'));
+    await tester.pumpAndSettle();
+    expect(find.text('跨平台消息雷达'), findsOneWidget);
+    expect(find.text('Alex'), findsOneWidget);
   });
 }

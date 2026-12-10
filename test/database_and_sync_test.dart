@@ -46,6 +46,47 @@ void main() {
       expect(controller.activeTasks, isEmpty);
       expect(controller.completedTasks.length, 1);
     });
+
+    test('clearNoiseMessages removes low-priority noise and keeps detecting new messages afterward', () async {
+      // 1. Ingest a low-priority OTP message and a useful message
+      await controller.ingestRawMessage(
+        source: MessageSource.qq,
+        sender: 'QQ安全中心',
+        body: '您的登录验证码为 123456，5分钟内有效',
+        receivedAt: DateTime(2026, 12, 10, 10, 0),
+      );
+      await controller.ingestRawMessage(
+        source: MessageSource.wechat,
+        sender: 'Boss',
+        body: 'Urgent meeting tomorrow at 2pm!',
+        receivedAt: DateTime(2026, 12, 10, 10, 1),
+      );
+      expect(controller.messages.length, 2);
+
+      // 2. Clear low-priority messages -> removes OTP, keeps useful meeting
+      final cleared = controller.clearNoiseMessages();
+      expect(cleared, 1);
+      expect(controller.messages.length, 1);
+      expect(controller.messages.first.isUseful, isTrue);
+
+      // 3. Subsequent messages (both low-priority and useful, even identical text) MUST still be detected!
+      final afterLow = await controller.ingestRawMessage(
+        source: MessageSource.qq,
+        sender: 'QQ安全中心',
+        body: '您的登录验证码为 123456，5分钟内有效',
+        receivedAt: DateTime(2026, 12, 10, 10, 2),
+      );
+      expect(afterLow, isNotNull);
+
+      final afterUseful = await controller.ingestRawMessage(
+        source: MessageSource.whatsapp,
+        sender: 'Sarah',
+        body: 'Flight check-in starts in 2 hours at Gate A5',
+        receivedAt: DateTime(2026, 12, 10, 10, 3),
+      );
+      expect(afterUseful, isNotNull);
+      expect(controller.messages.length, 3);
+    });
   });
 
   group('LanSyncService HTTP Server & PIN auth', () {

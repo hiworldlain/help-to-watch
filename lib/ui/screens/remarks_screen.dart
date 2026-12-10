@@ -38,31 +38,27 @@ class _RemarksScreenState extends State<RemarksScreen> {
       return true;
     }).toList();
 
+    final isNarrow = MediaQuery.sizeOf(context).width < 600;
+
     return Scaffold(
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+        padding: EdgeInsets.fromLTRB(isNarrow ? 14 : 20, 14, isNarrow ? 14 : 20, 96),
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.remarksTitle,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                  ),
-                  Text(
-                    s.remarksSubtitle,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
+              Text(
+                s.remarksTitle,
+                style: (isNarrow
+                        ? Theme.of(context).textTheme.titleLarge
+                        : Theme.of(context).textTheme.headlineSmall)
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
+              Text(
+                s.remarksSubtitle,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 10),
               FilledButton.icon(
                 onPressed: () async {
                   final created = await TaskEditorDialog.show(context, zh: zh);
@@ -145,11 +141,14 @@ class _RemarksScreenState extends State<RemarksScreen> {
                       const SizedBox(height: 8),
                       Row(
                         children: [
-                          Text(
-                            '${task.category.label(zh: zh)} · $updated',
-                            style: Theme.of(context).textTheme.bodySmall,
+                          Expanded(
+                            child: Text(
+                              '${task.category.label(zh: zh)} · $updated',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                           ),
-                          const Spacer(),
                           TextButton.icon(
                             onPressed: () async {
                               final edited = await TaskEditorDialog.show(

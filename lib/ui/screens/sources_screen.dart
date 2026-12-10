@@ -463,58 +463,55 @@ class _SourcesScreenState extends State<SourcesScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  Row(
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SourceBadge(
-                            source: MessageSource.email,
-                            zh: zh,
-                            compact: true,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            s.emailImapTitle,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ],
+                      SourceBadge(
+                        source: MessageSource.email,
+                        zh: zh,
+                        compact: true,
                       ),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          if (c.emailAccounts.isNotEmpty)
-                            OutlinedButton.icon(
-                              onPressed: c.isSyncingEmails
-                                  ? null
-                                  : () => c.pollAllEmailsNow(),
-                              icon: c.isSyncingEmails
-                                  ? const SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2),
-                                    )
-                                  : const Icon(Icons.sync_rounded, size: 16),
-                              label: Text(s.checkEmailsNow),
-                            ),
-                          FilledButton.tonalIcon(
-                            onPressed: _showAddEmailDialog,
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label: Text(s.addEmailAccount),
-                          ),
-                        ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.emailImapTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (c.emailAccounts.isNotEmpty)
+                        OutlinedButton.icon(
+                          onPressed: c.isSyncingEmails
+                              ? null
+                              : () => c.pollAllEmailsNow(),
+                          icon: c.isSyncingEmails
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2),
+                                )
+                              : const Icon(Icons.sync_rounded, size: 16),
+                          label: Text(s.checkEmailsNow),
+                        ),
+                      FilledButton.tonalIcon(
+                        onPressed: _showAddEmailDialog,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(s.addEmailAccount),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   Text(
                     s.emailImapDesc,
                     style: Theme.of(context).textTheme.bodySmall,
@@ -656,32 +653,70 @@ class _SourcesScreenState extends State<SourcesScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: _lanHostCtrl,
-                          decoration: InputDecoration(labelText: s.lanTargetHost),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _lanPortCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(labelText: s.lanPort),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: _lanTokenCtrl,
-                          decoration: InputDecoration(labelText: s.lanToken),
-                        ),
-                      ),
-                    ],
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      if (constraints.maxWidth < 520) {
+                        return Column(
+                          children: [
+                            TextField(
+                              controller: _lanHostCtrl,
+                              decoration:
+                                  InputDecoration(labelText: s.lanTargetHost),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _lanPortCtrl,
+                                    keyboardType: TextInputType.number,
+                                    decoration:
+                                        InputDecoration(labelText: s.lanPort),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 2,
+                                  child: TextField(
+                                    controller: _lanTokenCtrl,
+                                    decoration:
+                                        InputDecoration(labelText: s.lanToken),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: TextField(
+                              controller: _lanHostCtrl,
+                              decoration:
+                                  InputDecoration(labelText: s.lanTargetHost),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _lanPortCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: InputDecoration(labelText: s.lanPort),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller: _lanTokenCtrl,
+                              decoration: InputDecoration(labelText: s.lanToken),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 10),
                   Wrap(
@@ -709,6 +744,18 @@ class _SourcesScreenState extends State<SourcesScreen> {
                           );
                         },
                         child: Text(s.save),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          final strongPin = const Uuid()
+                              .v4()
+                              .replaceAll('-', '')
+                              .substring(0, 12)
+                              .toUpperCase();
+                          setState(() => _lanTokenCtrl.text = strongPin);
+                        },
+                        icon: const Icon(Icons.key_rounded, size: 16),
+                        label: Text(s.regeneratePin),
                       ),
                       OutlinedButton.icon(
                         onPressed: () async {

@@ -152,7 +152,10 @@ enum MessageSource {
           'com.microsoft.office.outlook',
           'com.tencent.androidqqmail',
           'com.netease.mail',
+          'com.netease.mobimail',
           'com.android.email',
+          'com.huawei.email',
+          'com.samsung.android.email.provider',
         ];
       case MessageSource.manual:
       case MessageSource.other:

@@ -66,7 +66,10 @@ jobs:
           EOF
       - name: Build Signed Android APK
         run: |
-          flutter build apk --release --build-name=${{ needs.prepare.outputs.ver }}
+          flutter build apk --release \
+            --build-name=${{ needs.prepare.outputs.ver }} \
+            --dart-define=APP_VERSION=${{ needs.prepare.outputs.ver }} \
+            --dart-define=GIT_SHA=${{ github.sha }}
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk "dist/HelpToWatch-${{ needs.prepare.outputs.tag }}-android.apk"
       - uses: actions/upload-artifact@v4
@@ -86,7 +89,7 @@ jobs:
           cache: true
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get
-      - run: flutter build windows --release --build-name=${{ needs.prepare.outputs.ver }}
+      - run: flutter build windows --release --build-name=${{ needs.prepare.outputs.ver }} --dart-define=APP_VERSION=${{ needs.prepare.outputs.ver }} --dart-define=GIT_SHA=${{ github.sha }}
       - name: Package Portable ZIP
         shell: pwsh
         run: |
@@ -142,6 +145,7 @@ jobs:
           - **Direct Email IMAP:** Read-only TLS IMAP (`BODY.PEEK`) for Gmail (App Password), Outlook, QQ Mail, 163 Mail, iCloud, and custom IMAP.
           - **Android ↔ Windows Local Wi-Fi Sync:** Forward mobile notifications directly to your PC over local Wi-Fi with PIN pairing (free & 100% private).
           - **Hybrid Intelligence:** Built-in offline EN/中文 date/time & urgency parser + optional AI API (OpenAI, Gemini, DeepSeek, local Ollama, or custom OpenAI-compatible endpoint).
+          - **Built-in GitHub Update Checker:** Automatically checks GitHub Releases & the `main` branch for newer builds and opens the direct `.apk` or Windows `-setup.exe` download link in one tap.
           EOF
           sed -i "s/\${TAG}/$TAG/g" release-notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
