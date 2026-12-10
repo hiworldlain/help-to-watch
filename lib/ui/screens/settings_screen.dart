@@ -145,6 +145,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 6),
                   Text(s.updateDesc, style: Theme.of(context).textTheme.bodySmall),
                   const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        s.updateChannelLabel,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      SegmentedButton<UpdateChannel>(
+                        segments: [
+                          ButtonSegment(
+                            value: UpdateChannel.stable,
+                            label: Text(s.updateChannelStable),
+                          ),
+                          ButtonSegment(
+                            value: UpdateChannel.beta,
+                            label: Text(s.updateChannelBeta),
+                          ),
+                        ],
+                        selected: {st.updateChannel},
+                        onSelectionChanged: (set) {
+                          c.updateSettings(
+                            st.copyWith(updateChannel: set.first),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
@@ -162,6 +193,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           '${s.currentVersionLabel}: ${AppInfo.displayVersion}',
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${s.trackedSourceLabel}: ${st.updateChannel == UpdateChannel.beta ? s.updateChannelBeta : s.updateChannelStable}'
+                          '${upd != null ? ' (${upd.trackedRef})' : ''}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                         if (upd != null) ...[
                           const SizedBox(height: 6),
                           if (upd.error != null)
@@ -172,7 +209,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           else ...[
                             if (upd.latestReleaseTag != null)
                               Text(
-                                '${s.latestReleaseLabel}: ${upd.latestReleaseTag}',
+                                '${upd.isBetaBuild ? s.latestBetaLabel : s.latestReleaseLabel}: ${upd.latestReleaseTag}',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             if (upd.shortMainSha.isNotEmpty)
@@ -599,19 +636,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<AlarmSoundMode>(
+                    isExpanded: true,
+                    initialValue: st.alarmSoundMode,
+                    decoration: InputDecoration(
+                      labelText: s.alarmSoundModeLabel,
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: AlarmSoundMode.ringAndVibrate,
+                        child: Text(
+                          s.alarmModeRingVibrate,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: AlarmSoundMode.vibrateOnly,
+                        child: Text(
+                          s.alarmModeVibrateOnly,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: AlarmSoundMode.ringOnly,
+                        child: Text(
+                          s.alarmModeRingOnly,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: AlarmSoundMode.off,
+                        child: Text(
+                          s.alarmModeOff,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                    onChanged: (mode) {
+                      if (mode != null) {
+                        c.updateSettings(st.copyWith(alarmSoundMode: mode));
+                      }
+                    },
+                  ),
+                  if (st.alarmSoundMode == AlarmSoundMode.off) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      s.alarmModeOffHint,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: const Color(0xFFF59E0B),
+                          ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(s.voiceReadoutLabel),
                     value: st.enableVoiceReadout,
-                    onChanged: (v) =>
-                        c.updateSettings(st.copyWith(enableVoiceReadout: v)),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(s.vibrationLabel),
-                    value: st.enableVibration,
-                    onChanged: (v) =>
-                        c.updateSettings(st.copyWith(enableVibration: v)),
+                    onChanged: st.alarmSoundMode == AlarmSoundMode.off
+                        ? null
+                        : (v) => c.updateSettings(
+                              st.copyWith(enableVoiceReadout: v),
+                            ),
                   ),
                   const SizedBox(height: 8),
 

@@ -78,6 +78,7 @@ class WindowsBridge {
   bool minimize_to_tray_on_close_ = true;
   bool allow_real_close_ = false;
   bool call_alert_active_ = false;
+  bool call_play_ringtone_ = true;
   unsigned int speech_generation_ = 0;
   std::wstring current_ringtone_wav_;
 };

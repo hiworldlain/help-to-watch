@@ -148,19 +148,51 @@ void main() {
       expect(diag.installedVoiceCount, 4);
 
       const original = AppSettings(
+        alarmSoundMode: AlarmSoundMode.vibrateOnly,
         speechMode: SpeechMode.neural,
         ttsApiBaseUrl: 'https://api.siliconflow.cn/v1',
         ttsApiKey: 'sk-demo-key',
         ttsModel: 'FunAudioLLM/CosyVoice2-0.5B',
         ttsVoice: 'alex',
+        updateChannel: UpdateChannel.beta,
       );
       expect(original.isNeuralTtsConfigured, isTrue);
+      expect(original.effectivePlayRingtone, isFalse);
+      expect(original.effectiveVibrate, isTrue);
+      expect(original.effectiveAutoSpeak, isTrue);
+
       final roundTrip = AppSettings.decode(original.encode());
+      expect(roundTrip.alarmSoundMode, AlarmSoundMode.vibrateOnly);
+      expect(roundTrip.updateChannel, UpdateChannel.beta);
       expect(roundTrip.speechMode, SpeechMode.neural);
       expect(roundTrip.ttsApiBaseUrl, 'https://api.siliconflow.cn/v1');
       expect(roundTrip.ttsApiKey, 'sk-demo-key');
       expect(roundTrip.ttsModel, 'FunAudioLLM/CosyVoice2-0.5B');
       expect(roundTrip.ttsVoice, 'alex');
+
+      // Verify all 4 AlarmSoundMode behaviors & Off mode suppression
+      const ringVib = AppSettings(alarmSoundMode: AlarmSoundMode.ringAndVibrate);
+      expect(ringVib.effectivePlayRingtone, isTrue);
+      expect(ringVib.effectiveVibrate, isTrue);
+      expect(ringVib.effectiveAutoSpeak, isTrue);
+
+      const ringOnly = AppSettings(alarmSoundMode: AlarmSoundMode.ringOnly);
+      expect(ringOnly.effectivePlayRingtone, isTrue);
+      expect(ringOnly.effectiveVibrate, isFalse);
+      expect(ringOnly.effectiveAutoSpeak, isTrue);
+
+      const offMode = AppSettings(
+        alarmSoundMode: AlarmSoundMode.off,
+        enableVoiceReadout: true,
+      );
+      expect(offMode.effectivePlayRingtone, isFalse);
+      expect(offMode.effectiveVibrate, isFalse);
+      expect(offMode.effectiveAutoSpeak, isFalse);
+
+      // Verify legacy JSON without alarmSoundMode migrates cleanly from enableVibration
+      final legacyNoVib = AppSettings.decode('{"enableVibration": false}');
+      expect(legacyNoVib.alarmSoundMode, AlarmSoundMode.ringOnly);
+      expect(legacyNoVib.updateChannel, UpdateChannel.stable);
     });
   });
 }

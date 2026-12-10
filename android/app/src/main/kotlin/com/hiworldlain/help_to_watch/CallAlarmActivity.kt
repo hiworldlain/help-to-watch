@@ -62,6 +62,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     private var neuralAudioPath: String = ""
     private var sourceLabel: String = "Message"
     private var senderText: String = ""
+    private var playRingtone: Boolean = true
     private var speakAloud: Boolean = true
     private var vibrateEnabled: Boolean = true
     private var languageCode: String = "en"
@@ -73,7 +74,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private val resumeRingRunnable = Runnable {
-        if (!isStopped && !isSpeakingNow) {
+        if (!isStopped && !isSpeakingNow && playRingtone) {
             startRingtoneAudioOnly()
         }
     }
@@ -103,13 +104,15 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 
         parsePayload(intent)
         buildUi()
-        startRingtoneAudioOnly()
+        if (playRingtone) {
+            startRingtoneAudioOnly()
+        }
         startVibration()
 
         if (speakAloud) {
+            val delayMs = if (playRingtone) 1800L else 350L
             if (neuralAudioPath.isNotEmpty() && File(neuralAudioPath).exists()) {
-                // Play short 1.8s ringtone cue then play clear Neural TTS WAV audio
-                handler.postDelayed(triggerSpeechRunnable, 1800L)
+                handler.postDelayed(triggerSpeechRunnable, delayMs)
             } else {
                 tts = TextToSpeech(this, this)
             }
@@ -139,6 +142,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         neuralAudioPath = obj.optString("neuralAudioPath", "")
         sourceLabel = obj.optString("sourceLabel", "Message")
         senderText = obj.optString("sender", "")
+        playRingtone = obj.optBoolean("playRingtone", true)
         speakAloud = obj.optBoolean("speakAloud", true)
         vibrateEnabled = obj.optBoolean("vibrate", true)
         languageCode = obj.optString("languageCode", "en")
@@ -476,7 +480,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startRingtoneAudioOnly() {
-        if (isStopped) return
+        if (isStopped || !playRingtone) return
         try {
             ringtone?.stop()
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -517,7 +521,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 
     /**
      * Pauses ringtone cleanly, plays Neural TTS WAV (if available) or Android TextToSpeech on USAGE_ALARM,
-     * and resumes ringing after speech finishes.
+     * and resumes ringing after speech finishes (only when playRingtone is enabled).
      */
     private fun speakExtractedContentNow() {
         if (isStopped) return
@@ -543,7 +547,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                     setOnCompletionListener {
                         isSpeakingNow = false
                         updateVoiceStatus(if (zh) "语音播报完成（可点击重播）" else "Voice readout complete (tap to replay)")
-                        if (!isStopped) {
+                        if (!isStopped && playRingtone) {
                             handler.postDelayed(resumeRingRunnable, 1200L)
                         }
                     }
@@ -580,7 +584,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         val (textToRead, lang) = buildEffectiveSpokenText()
         if (textToRead.isBlank()) {
             isSpeakingNow = false
-            handler.postDelayed(resumeRingRunnable, 800L)
+            if (playRingtone) handler.postDelayed(resumeRingRunnable, 800L)
             return
         }
 
@@ -601,7 +605,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 },
                 isWarning = true
             )
-            handler.postDelayed(resumeRingRunnable, 900L)
+            if (playRingtone) handler.postDelayed(resumeRingRunnable, 900L)
             return
         }
 
@@ -613,7 +617,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
             override fun onDone(utteranceId: String?) {
                 isSpeakingNow = false
                 updateVoiceStatus(if (zh) "语音播报完成（可点击重播）" else "Voice readout complete (tap to replay)")
-                if (!isStopped) {
+                if (!isStopped && playRingtone) {
                     handler.postDelayed(resumeRingRunnable, 1200L)
                 }
             }
@@ -625,7 +629,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                     if (zh) "语音播报出错，请检查系统语音包设置或切换神经语音 API" else "TTS error. Check system voice pack or Neural TTS.",
                     isWarning = true
                 )
-                if (!isStopped) {
+                if (!isStopped && playRingtone) {
                     handler.postDelayed(resumeRingRunnable, 1000L)
                 }
             }
@@ -636,7 +640,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                     if (zh) "语音播报出错 ($errorCode)，请检查系统语音包或开启神经语音 API" else "TTS error ($errorCode). Check voice pack or Neural TTS.",
                     isWarning = true
                 )
-                if (!isStopped) {
+                if (!isStopped && playRingtone) {
                     handler.postDelayed(resumeRingRunnable, 1000L)
                 }
             }
@@ -654,7 +658,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 if (zh) "本机语音引擎未就绪，请检查系统语音包或开启神经语音" else "Device TTS engine unavailable. Check voice settings.",
                 isWarning = true
             )
-            handler.postDelayed(resumeRingRunnable, 1000L)
+            if (playRingtone) handler.postDelayed(resumeRingRunnable, 1000L)
         }
     }
 
@@ -736,8 +740,8 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 pendingManualSpeak = false
                 speakViaAndroidTts()
             } else if (speakAloud) {
-                // Let ringtone sound for ~1.6s, then pause ringtone and speak extracted message clearly
-                handler.postDelayed(triggerSpeechRunnable, 1600L)
+                val delayMs = if (playRingtone) 1600L else 250L
+                handler.postDelayed(triggerSpeechRunnable, delayMs)
             }
         } else if (!isStopped) {
             val zh = languageCode == "zh"
@@ -747,7 +751,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 if (zh) "系统语音引擎初始化失败，请在设置中检查语音包或配置神经语音 API" else "Device TTS failed to initialize. Check system voice settings or Neural TTS.",
                 isWarning = true
             )
-            handler.postDelayed(resumeRingRunnable, 400L)
+            if (playRingtone) handler.postDelayed(resumeRingRunnable, 400L)
         }
     }
 
