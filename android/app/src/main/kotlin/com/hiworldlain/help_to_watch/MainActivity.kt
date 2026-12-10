@@ -37,10 +37,19 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var pendingSpeak: Triple<String, String, String>? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var pendingInstallApkPath: String? = null
 
     override fun onResume() {
         super.onResume()
         NativeEventStore.isActivityResumed = true
+        val pendingApk = pendingInstallApkPath
+        if (!pendingApk.isNullOrEmpty() && canInstallPackages()) {
+            pendingInstallApkPath = null
+            val apkFile = File(pendingApk)
+            if (apkFile.exists() && apkFile.isFile) {
+                launchApkInstaller(apkFile)
+            }
+        }
     }
 
     override fun onPause() {
@@ -119,7 +128,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                         "notificationListenerEnabled" to isNotificationListenerEnabled(),
                         "postNotificationsGranted" to isPostNotificationsGranted(),
                         "exactAlarmGranted" to isExactAlarmGranted(),
-                        "batteryOptimizationIgnored" to isBatteryOptimizationIgnored()
+                        "batteryOptimizationIgnored" to isBatteryOptimizationIgnored(),
+                        "canInstallPackages" to canInstallPackages()
                     )
                 )
             }
@@ -265,6 +275,48 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                 } else {
                     result.success(false)
                 }
+            }
+
+            "installUpdate" -> {
+                val rawPath = call.argument<String>("filePath")?.trim() ?: ""
+                val apkFile = if (rawPath.isNotEmpty()) File(rawPath) else null
+                if (apkFile == null || !apkFile.exists() || !apkFile.isFile ||
+                    !apkFile.name.lowercase(Locale.ROOT).endsWith(".apk")
+                ) {
+                    result.success(
+                        mapOf(
+                            "status" to "error",
+                            "message" to "Downloaded APK file not found or invalid"
+                        )
+                    )
+                    return
+                }
+                if (!canInstallPackages()) {
+                    pendingInstallApkPath = apkFile.absolutePath
+                    openUnknownAppSourcesSettings()
+                    result.success(
+                        mapOf(
+                            "status" to "permission_required",
+                            "message" to "Please allow installing apps from this source"
+                        )
+                    )
+                    return
+                }
+                val ok = launchApkInstaller(apkFile)
+                if (ok) {
+                    result.success(mapOf("status" to "launched"))
+                } else {
+                    result.success(
+                        mapOf(
+                            "status" to "error",
+                            "message" to "Failed to launch Android PackageInstaller"
+                        )
+                    )
+                }
+            }
+
+            "openInstallPermissionSettings" -> {
+                result.success(openUnknownAppSourcesSettings())
             }
 
             "clearNotificationDedupe" -> {
@@ -420,6 +472,41 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     private fun isBatteryOptimizationIgnored(): Boolean {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun canInstallPackages(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    private fun openUnknownAppSourcesSettings(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val specific = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            )
+            if (tryStartActivity(specific)) return true
+            return tryStartActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
+        }
+        return true
+    }
+
+    private fun launchApkInstaller(apkFile: File): Boolean {
+        return try {
+            val apkUri = UpdateFileProvider.uriForFile(applicationContext, apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(installIntent)
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     override fun onInit(status: Int) {

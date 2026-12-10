@@ -213,21 +213,34 @@ class S {
   // Version & GitHub Update Sync
   String get updateSection => zh ? '版本更新（标准版 / 测试版）' : 'Updates (Stable / Beta Channel)';
   String get updateDesc => zh
-      ? '可自由切换标准版（跟踪 GitHub main 分支与正式版）或测试版（直接跟踪最新测试分支/预发布版本）。'
-      : 'Choose Stable (tracks GitHub main branch & official Releases) or Beta (tracks the latest test branch / pre-release build).';
+      ? '标准版跟踪 GitHub main 正式版；测试版跟踪每次版本推送自动发布的预发布版 (Pre-release)，支持软件内一键下载并覆盖安装。'
+      : 'Stable tracks GitHub main & official Releases; Beta tracks automated Pre-releases pushed on every version update, with 1-click in-app download & install.';
   String get updateChannelLabel => zh ? '更新通道' : 'Update Channel';
   String get updateChannelStable => zh ? '标准版 (main)' : 'Stable (main)';
   String get updateChannelBeta => zh ? '测试版 (最新)' : 'Beta (Latest)';
   String get trackedSourceLabel => zh ? '当前跟踪目标' : 'Tracking Source';
   String get currentVersionLabel => zh ? '当前版本' : 'Current Version';
   String get latestReleaseLabel => zh ? 'GitHub 最新正式版' : 'Latest GitHub Release';
-  String get latestBetaLabel => zh ? 'GitHub 最新测试版' : 'Latest GitHub Beta';
+  String get latestBetaLabel => zh ? 'GitHub 最新测试预发布版' : 'Latest GitHub Pre-release';
   String get latestMainLabel => zh ? '最新分支提交' : 'Latest Branch Commit';
   String get checkUpdateNow => zh ? '检查 GitHub 更新' : 'Check for Updates';
   String get checkingUpdates => zh ? '正在连接 GitHub 检查...' : 'Checking GitHub...';
   String get upToDate => zh ? '已是当前通道最新版本！' : 'You are up to date on this channel!';
   String get updateAvailableTitle => zh ? '发现新版本可更新' : 'Update Available';
+  String get installInAppNow => zh ? '应用内立即更新' : 'Update In-App';
+  String get retryInstallUpdate => zh ? '重试应用内更新' : 'Retry In-App Update';
+  String get browserDownload => zh ? '浏览器下载' : 'Browser Download';
   String get downloadUpdate => zh ? '立即下载更新' : 'Download Update';
+  String get downloadingUpdate => zh ? '正在下载更新安装包...' : 'Downloading update package...';
+  String get verifyingUpdate => zh ? '正在校验安装包完整性 (SHA-256)...' : 'Verifying package integrity (SHA-256)...';
+  String get launchingInstaller => zh ? '正在启动系统安装程序...' : 'Launching system installer...';
+  String get installerLaunchedHint => zh
+      ? '已启动系统安装程序！请按提示完成覆盖升级。'
+      : 'System installer launched! Follow the prompt to finish upgrading.';
+  String get installPermissionRequiredHint => zh
+      ? '请在系统设置中开启“允许来自此来源的应用”，返回后将自动继续安装（也可再次点击应用内立即更新，无需重复下载）。'
+      : 'Please enable "Allow from this source" in Android Settings — installation resumes automatically on return (no re-download needed).';
+  String get grantInstallPermission => zh ? '开启安装权限' : 'Allow App Installs';
   String get openReleases => zh ? '打开 GitHub 发布页' : 'Open Releases';
   String get openMainBranch => zh ? '查看 main 分支' : 'View main';
   String get autoCheckUpdatesLabel => zh ? '启动时自动检查 GitHub 更新' : 'Auto-check GitHub for updates on startup';

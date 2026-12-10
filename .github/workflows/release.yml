@@ -48,26 +48,11 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter test
-      - name: Generate Release Signing Keystore
-        run: |
-          keytool -genkey -v \
-            -keystore android/app/release-keystore.jks \
-            -storetype PKCS12 \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -alias helptowatch \
-            -storepass helptowatch2026 \
-            -keypass helptowatch2026 \
-            -dname "CN=Help to Watch, OU=hiworldlain, O=HelpToWatch, L=Internet, S=Global, C=US"
-          cat << 'EOF' > android/key.properties
-          storePassword=helptowatch2026
-          keyPassword=helptowatch2026
-          keyAlias=helptowatch
-          storeFile=release-keystore.jks
-          EOF
       - name: Build Signed Android APK
         run: |
           flutter build apk --release \
             --build-name=${{ needs.prepare.outputs.ver }} \
+            --build-number=$((100 + GITHUB_RUN_NUMBER)) \
             --dart-define=APP_VERSION=${{ needs.prepare.outputs.ver }} \
             --dart-define=GIT_SHA=${{ github.sha }}
           mkdir -p dist
