@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:help_to_watch/main.dart';
+import 'package:help_to_watch/models/app_settings.dart';
 import 'package:help_to_watch/models/message_source.dart';
 import 'package:help_to_watch/services/app_controller.dart';
 import 'package:help_to_watch/ui/widgets/call_alarm_overlay.dart';
@@ -141,17 +142,95 @@ void main() {
 
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Updates (GitHub main Sync)'), findsOneWidget);
+    expect(find.text('Updates (Stable / Beta Channel)'), findsOneWidget);
+    expect(find.text('Stable (main)'), findsOneWidget);
+    expect(find.text('Beta (Latest)'), findsOneWidget);
     expect(find.text('Check for Updates'), findsOneWidget);
 
     // Switch to Simplified Chinese on mobile and verify Radar & Settings render cleanly
     await tester.tap(find.text('中文'));
     await tester.pumpAndSettle();
-    expect(find.text('版本更新（同步 GitHub main）'), findsOneWidget);
+    expect(find.text('版本更新（标准版 / 测试版）'), findsOneWidget);
+    expect(find.text('标准版 (main)'), findsOneWidget);
+    expect(find.text('测试版 (最新)'), findsOneWidget);
 
     await tester.tap(find.text('消息雷达'));
     await tester.pumpAndSettle();
     expect(find.text('跨平台消息雷达'), findsOneWidget);
     expect(find.text('Alex'), findsOneWidget);
+  });
+
+  testWidgets(
+      'v1.2.0 Settings Update Channel, Alarm Ring/Vibrate/Off Modes & Voice Diagnostics render cleanly at 360px in EN & 中文',
+      (WidgetTester tester) async {
+    final controller = AppController();
+    await controller.init(inMemory: true);
+    addTearDown(controller.dispose);
+
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    await tester.pumpWidget(HelpToWatchApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    // Open Settings tab and toggle Update Channel to Beta (Latest)
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Beta (Latest)'));
+    await tester.pumpAndSettle();
+    expect(controller.settings.updateChannel, UpdateChannel.beta);
+
+    // Scroll down to Section 5 (Call-Style Alarm & Voice Readout)
+    final listFinder = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.text('Test Voice Readout'),
+      250,
+      scrollable: listFinder,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ringtone & Vibration Mode'), findsOneWidget);
+    expect(find.textContaining('Device Speech Engine'), findsOneWidget);
+    expect(find.text('Test Voice Readout'), findsOneWidget);
+    expect(find.text('System Voice Pack Settings'), findsOneWidget);
+
+    // Switch Alarm Mode to Off / Silent and verify hint renders cleanly
+    await controller.updateSettings(
+      controller.settings.copyWith(alarmSoundMode: AlarmSoundMode.off),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Off mode suppresses ringtone'),
+      findsOneWidget,
+    );
+
+    // Switch Speech Mode to Neural TTS API and verify responsive narrow-mobile fields render with zero overflow
+    await controller.updateSettings(
+      controller.settings.copyWith(
+        alarmSoundMode: AlarmSoundMode.vibrateOnly,
+        speechMode: SpeechMode.neural,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('System Voice Pack Settings'),
+      250,
+      scrollable: listFinder,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('TTS API Base URL (OpenAI-compatible)'), findsOneWidget);
+    expect(find.text('TTS Model (e.g. tts-1)'), findsOneWidget);
+    expect(find.text('Voice (nova / alloy / shimmer)'), findsOneWidget);
+
+    // Switch to Simplified Chinese and verify labels render with zero overflow
+    await tester.tap(find.text('中文'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('测试语音播报'),
+      250,
+      scrollable: listFinder,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('提醒响铃与震动模式'), findsOneWidget);
+    expect(find.text('测试语音播报'), findsOneWidget);
+    expect(find.text('安装/配置系统语音包'), findsOneWidget);
   });
 }

@@ -52,6 +52,52 @@ enum AiProvider {
   }
 }
 
+/// Voice readout synthesis engine mode.
+enum SpeechMode {
+  system, // Built-in offline OS TTS (Windows OneCore/SAPI + Android TextToSpeech on USAGE_ALARM)
+  neural; // Optional Neural TTS API (OpenAI / compatible /v1/audio/speech) with auto-fallback to system
+
+  static SpeechMode fromId(String? id) {
+    if (id?.toLowerCase() == 'neural') return SpeechMode.neural;
+    return SpeechMode.system;
+  }
+}
+
+/// Call-Style Alarm audio & vibration behavior mode.
+enum AlarmSoundMode {
+  ringAndVibrate, // Ringtone + Vibration
+  vibrateOnly,    // Vibration only (no ringtone)
+  ringOnly,       // Ringtone only (no vibration)
+  off;            // Silent / Off (visual full-screen alert only, no ring, no vibrate, no auto-voice)
+
+  static AlarmSoundMode fromId(String? id) {
+    for (final m in AlarmSoundMode.values) {
+      if (m.name == id) return m;
+    }
+    return AlarmSoundMode.ringAndVibrate;
+  }
+
+  bool get playsRingtone =>
+      this == AlarmSoundMode.ringAndVibrate || this == AlarmSoundMode.ringOnly;
+
+  bool get vibrates =>
+      this == AlarmSoundMode.ringAndVibrate ||
+      this == AlarmSoundMode.vibrateOnly;
+
+  bool get allowsAutoVoice => this != AlarmSoundMode.off;
+}
+
+/// Update channel for GitHub sync.
+enum UpdateChannel {
+  stable, // Standard release tracking `main` branch & official stable Releases
+  beta;   // Beta/Test channel tracking latest pre-release or newest `release/v*` test build
+
+  static UpdateChannel fromId(String? id) {
+    if (id?.toLowerCase() == 'beta') return UpdateChannel.beta;
+    return UpdateChannel.stable;
+  }
+}
+
 /// Complete application configuration persisted locally.
 class AppSettings {
   final String languageCode; // 'en' or 'zh'
@@ -84,9 +130,15 @@ class AppSettings {
   final int defaultLeadMinutes;   // remind X minutes before eventTime (default 10)
 
   // Call-Style Alarm & Voice
+  final AlarmSoundMode alarmSoundMode;
   final bool enableVoiceReadout;
   final bool enableVibration;
   final int defaultSnoozeMinutes;
+  final SpeechMode speechMode;
+  final String ttsApiBaseUrl;
+  final String ttsApiKey;
+  final String ttsModel;
+  final String ttsVoice;
 
   // Local Wi-Fi (LAN) Sync between Android & Windows
   final bool lanSyncServerEnabled; // Usually enabled on Windows PC
@@ -98,6 +150,7 @@ class AppSettings {
 
   // GitHub auto-update checking
   final bool autoCheckUpdates;
+  final UpdateChannel updateChannel;
 
   const AppSettings({
     this.languageCode = 'en',
@@ -127,9 +180,15 @@ class AppSettings {
     this.callThresholdScore = 70,
     this.noticeThresholdScore = 40,
     this.defaultLeadMinutes = 10,
+    this.alarmSoundMode = AlarmSoundMode.ringAndVibrate,
     this.enableVoiceReadout = true,
     this.enableVibration = true,
     this.defaultSnoozeMinutes = 5,
+    this.speechMode = SpeechMode.system,
+    this.ttsApiBaseUrl = 'https://api.openai.com/v1',
+    this.ttsApiKey = '',
+    this.ttsModel = 'tts-1',
+    this.ttsVoice = 'nova',
     this.lanSyncServerEnabled = false,
     this.lanSyncPort = 58721,
     this.lanSyncToken = '847291',
@@ -137,14 +196,44 @@ class AppSettings {
     this.lanSyncTargetHost = '',
     this.lanSyncTargetPort = 58721,
     this.autoCheckUpdates = true,
+    this.updateChannel = UpdateChannel.stable,
   });
 
   bool get isZh => languageCode == 'zh';
+
+  bool get effectivePlayRingtone => alarmSoundMode.playsRingtone;
+  bool get effectiveVibrate => alarmSoundMode.vibrates;
+  bool get effectiveAutoSpeak =>
+      enableVoiceReadout && alarmSoundMode.allowsAutoVoice;
 
   bool get isAiConfigured {
     if (aiProvider == AiProvider.disabled) return false;
     if (aiProvider == AiProvider.ollama) return true;
     return aiApiKey.trim().isNotEmpty;
+  }
+
+  String get effectiveTtsBaseUrl =>
+      ttsApiBaseUrl.trim().isNotEmpty ? ttsApiBaseUrl.trim() : 'https://api.openai.com/v1';
+
+  String get effectiveTtsApiKey =>
+      ttsApiKey.trim().isNotEmpty
+          ? ttsApiKey.trim()
+          : (aiProvider == AiProvider.openai ? aiApiKey.trim() : '');
+
+  String get effectiveTtsModel =>
+      ttsModel.trim().isNotEmpty ? ttsModel.trim() : 'tts-1';
+
+  String get effectiveTtsVoice =>
+      ttsVoice.trim().isNotEmpty ? ttsVoice.trim() : 'nova';
+
+  bool get isNeuralTtsConfigured {
+    if (speechMode != SpeechMode.neural) return false;
+    final base = effectiveTtsBaseUrl.toLowerCase();
+    // Local OpenAI-compatible neural TTS servers (e.g. Kokoro/ChatTTS/CosyVoice on localhost/LAN) need no key
+    if (base.contains('127.0.0.1') || base.contains('localhost') || base.contains('192.168.')) {
+      return true;
+    }
+    return effectiveTtsApiKey.isNotEmpty;
   }
 
   String get effectiveBaseUrl =>
@@ -187,9 +276,15 @@ class AppSettings {
     int? callThresholdScore,
     int? noticeThresholdScore,
     int? defaultLeadMinutes,
+    AlarmSoundMode? alarmSoundMode,
     bool? enableVoiceReadout,
     bool? enableVibration,
     int? defaultSnoozeMinutes,
+    SpeechMode? speechMode,
+    String? ttsApiBaseUrl,
+    String? ttsApiKey,
+    String? ttsModel,
+    String? ttsVoice,
     bool? lanSyncServerEnabled,
     int? lanSyncPort,
     String? lanSyncToken,
@@ -197,7 +292,9 @@ class AppSettings {
     String? lanSyncTargetHost,
     int? lanSyncTargetPort,
     bool? autoCheckUpdates,
+    UpdateChannel? updateChannel,
   }) {
+    final nextMode = alarmSoundMode ?? this.alarmSoundMode;
     return AppSettings(
       languageCode: languageCode ?? this.languageCode,
       themeMode: themeMode ?? this.themeMode,
@@ -223,9 +320,16 @@ class AppSettings {
       callThresholdScore: callThresholdScore ?? this.callThresholdScore,
       noticeThresholdScore: noticeThresholdScore ?? this.noticeThresholdScore,
       defaultLeadMinutes: defaultLeadMinutes ?? this.defaultLeadMinutes,
+      alarmSoundMode: nextMode,
       enableVoiceReadout: enableVoiceReadout ?? this.enableVoiceReadout,
-      enableVibration: enableVibration ?? this.enableVibration,
+      enableVibration: enableVibration ??
+          (alarmSoundMode != null ? nextMode.vibrates : this.enableVibration),
       defaultSnoozeMinutes: defaultSnoozeMinutes ?? this.defaultSnoozeMinutes,
+      speechMode: speechMode ?? this.speechMode,
+      ttsApiBaseUrl: ttsApiBaseUrl ?? this.ttsApiBaseUrl,
+      ttsApiKey: ttsApiKey ?? this.ttsApiKey,
+      ttsModel: ttsModel ?? this.ttsModel,
+      ttsVoice: ttsVoice ?? this.ttsVoice,
       lanSyncServerEnabled: lanSyncServerEnabled ?? this.lanSyncServerEnabled,
       lanSyncPort: lanSyncPort ?? this.lanSyncPort,
       lanSyncToken: lanSyncToken ?? this.lanSyncToken,
@@ -233,6 +337,7 @@ class AppSettings {
       lanSyncTargetHost: lanSyncTargetHost ?? this.lanSyncTargetHost,
       lanSyncTargetPort: lanSyncTargetPort ?? this.lanSyncTargetPort,
       autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
+      updateChannel: updateChannel ?? this.updateChannel,
     );
   }
 
@@ -257,9 +362,15 @@ class AppSettings {
     'callThresholdScore': callThresholdScore,
     'noticeThresholdScore': noticeThresholdScore,
     'defaultLeadMinutes': defaultLeadMinutes,
+    'alarmSoundMode': alarmSoundMode.name,
     'enableVoiceReadout': enableVoiceReadout,
-    'enableVibration': enableVibration,
+    'enableVibration': effectiveVibrate,
     'defaultSnoozeMinutes': defaultSnoozeMinutes,
+    'speechMode': speechMode.name,
+    'ttsApiBaseUrl': ttsApiBaseUrl,
+    'ttsApiKey': ttsApiKey,
+    'ttsModel': ttsModel,
+    'ttsVoice': ttsVoice,
     'lanSyncServerEnabled': lanSyncServerEnabled,
     'lanSyncPort': lanSyncPort,
     'lanSyncToken': lanSyncToken,
@@ -267,6 +378,7 @@ class AppSettings {
     'lanSyncTargetHost': lanSyncTargetHost,
     'lanSyncTargetPort': lanSyncTargetPort,
     'autoCheckUpdates': autoCheckUpdates,
+    'updateChannel': updateChannel.name,
   };
 
   String encode() => jsonEncode(toJson());
@@ -276,6 +388,12 @@ class AppSettings {
     try {
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final sourcesRaw = (map['enabledSources'] as List?)?.cast<String>();
+      final legacyVibrate = map['enableVibration'] as bool? ?? true;
+      final parsedMode = map.containsKey('alarmSoundMode')
+          ? AlarmSoundMode.fromId(map['alarmSoundMode'] as String?)
+          : (legacyVibrate
+              ? AlarmSoundMode.ringAndVibrate
+              : AlarmSoundMode.ringOnly);
       return AppSettings(
         languageCode: map['languageCode'] as String? ?? 'en',
         themeMode: map['themeMode'] as String? ?? 'dark',
@@ -308,10 +426,17 @@ class AppSettings {
             (map['noticeThresholdScore'] as num?)?.toInt() ?? 40,
         defaultLeadMinutes:
             (map['defaultLeadMinutes'] as num?)?.toInt() ?? 10,
+        alarmSoundMode: parsedMode,
         enableVoiceReadout: map['enableVoiceReadout'] as bool? ?? true,
-        enableVibration: map['enableVibration'] as bool? ?? true,
+        enableVibration: parsedMode.vibrates,
         defaultSnoozeMinutes:
             (map['defaultSnoozeMinutes'] as num?)?.toInt() ?? 5,
+        speechMode: SpeechMode.fromId(map['speechMode'] as String?),
+        ttsApiBaseUrl:
+            map['ttsApiBaseUrl'] as String? ?? 'https://api.openai.com/v1',
+        ttsApiKey: map['ttsApiKey'] as String? ?? '',
+        ttsModel: map['ttsModel'] as String? ?? 'tts-1',
+        ttsVoice: map['ttsVoice'] as String? ?? 'nova',
         lanSyncServerEnabled: map['lanSyncServerEnabled'] as bool? ?? false,
         lanSyncPort: (map['lanSyncPort'] as num?)?.toInt() ?? 58721,
         lanSyncToken: map['lanSyncToken'] as String? ?? '847291',
@@ -320,6 +445,7 @@ class AppSettings {
         lanSyncTargetPort:
             (map['lanSyncTargetPort'] as num?)?.toInt() ?? 58721,
         autoCheckUpdates: map['autoCheckUpdates'] as bool? ?? true,
+        updateChannel: UpdateChannel.fromId(map['updateChannel'] as String?),
       );
     } catch (_) {
       return const AppSettings();

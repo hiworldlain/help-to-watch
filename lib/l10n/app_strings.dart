@@ -198,21 +198,34 @@ class S {
 
   // Call-Style Alarm & Voice
   String get alarmSection => zh ? '来电提醒与语音播报' : 'Call-Style Alarm & Voice Readout';
+  String get alarmSoundModeLabel => zh ? '提醒响铃与震动模式' : 'Ringtone & Vibration Mode';
+  String get alarmModeRingVibrate => zh ? '响铃 + 震动（强提醒）' : 'Ring & Vibrate (Full Alert)';
+  String get alarmModeVibrateOnly => zh ? '仅震动模式（静音不响铃）' : 'Vibrate Only (No Ringtone)';
+  String get alarmModeRingOnly => zh ? '仅响铃模式（不震动）' : 'Ring Only (No Vibration)';
+  String get alarmModeOff => zh ? '关闭模式（静音无震动，仅全屏弹窗）' : 'Off / Silent (Visual Alert Only)';
+  String get alarmModeOffHint => zh
+      ? '关闭模式下不会自动响铃、震动或自动播报语音，仅展示全屏提醒卡片（可手动点击播报）。'
+      : 'Off mode suppresses ringtone, vibration, and auto speech; only the full-screen reminder card appears.';
   String get voiceReadoutLabel => zh ? '响铃时语音播报任务和备注 (TTS)' : 'Read task & remark aloud during alarm (TTS)';
   String get vibrationLabel => zh ? '响铃震动（Android）' : 'Vibrate while ringing (Android)';
   String get snoozeMinutesLabel => zh ? '默认推迟时间（分钟）' : 'Default Snooze Duration (min)';
 
   // Version & GitHub Update Sync
-  String get updateSection => zh ? '版本更新（同步 GitHub main）' : 'Updates (GitHub main Sync)';
+  String get updateSection => zh ? '版本更新（标准版 / 测试版）' : 'Updates (Stable / Beta Channel)';
   String get updateDesc => zh
-      ? '自动检测 GitHub 仓库最新 Release 与 main 分支提交，有新版时提醒并直链下载安装包。'
-      : 'Checks GitHub Releases and the main branch for newer builds and links directly to the latest installer/APK.';
+      ? '可自由切换标准版（跟踪 GitHub main 分支与正式版）或测试版（直接跟踪最新测试分支/预发布版本）。'
+      : 'Choose Stable (tracks GitHub main branch & official Releases) or Beta (tracks the latest test branch / pre-release build).';
+  String get updateChannelLabel => zh ? '更新通道' : 'Update Channel';
+  String get updateChannelStable => zh ? '标准版 (main)' : 'Stable (main)';
+  String get updateChannelBeta => zh ? '测试版 (最新)' : 'Beta (Latest)';
+  String get trackedSourceLabel => zh ? '当前跟踪目标' : 'Tracking Source';
   String get currentVersionLabel => zh ? '当前版本' : 'Current Version';
   String get latestReleaseLabel => zh ? 'GitHub 最新正式版' : 'Latest GitHub Release';
-  String get latestMainLabel => zh ? 'GitHub main 最新提交' : 'Latest main Commit';
+  String get latestBetaLabel => zh ? 'GitHub 最新测试版' : 'Latest GitHub Beta';
+  String get latestMainLabel => zh ? '最新分支提交' : 'Latest Branch Commit';
   String get checkUpdateNow => zh ? '检查 GitHub 更新' : 'Check for Updates';
   String get checkingUpdates => zh ? '正在连接 GitHub 检查...' : 'Checking GitHub...';
-  String get upToDate => zh ? '已是最新版本！' : 'You are up to date!';
+  String get upToDate => zh ? '已是当前通道最新版本！' : 'You are up to date on this channel!';
   String get updateAvailableTitle => zh ? '发现新版本可更新' : 'Update Available';
   String get downloadUpdate => zh ? '立即下载更新' : 'Download Update';
   String get openReleases => zh ? '打开 GitHub 发布页' : 'Open Releases';
@@ -223,4 +236,19 @@ class S {
       ? '当前筛选条件隐藏了已捕获的消息，点击下方按钮显示全部。'
       : 'Captured messages are currently hidden by active filters. Tap below to show all.';
   String get regeneratePin => zh ? '随机强 PIN' : 'Random PIN';
+
+  // Voice & Neural TTS Diagnostics
+  String get speechEngineModeLabel => zh ? '语音合成引擎' : 'Speech Synthesis Engine';
+  String get speechSystemMode => zh ? '系统离线语音 (免费)' : 'System Offline TTS (Free)';
+  String get speechNeuralMode => zh ? '神经网络语音 API (OpenAI/兼容)' : 'Neural TTS API (OpenAI/Compatible)';
+  String get testVoiceNow => zh ? '测试语音播报' : 'Test Voice Readout';
+  String get openSystemVoiceSettings => zh ? '安装/配置系统语音包' : 'System Voice Pack Settings';
+  String get ttsBaseUrlLabel => zh ? '语音 API 地址 (如 https://api.openai.com/v1)' : 'TTS API Base URL (OpenAI-compatible)';
+  String get ttsApiKeyLabel => zh ? '语音 API Key（留空自动复用 OpenAI Key）' : 'TTS API Key (optional if OpenAI key set)';
+  String get ttsModelLabel => zh ? '语音模型 (如 tts-1 / gpt-4o-mini-tts)' : 'TTS Model (e.g. tts-1)';
+  String get ttsVoiceLabel => zh ? '音色 (nova / alloy / shimmer)' : 'Voice (nova / alloy / shimmer)';
+  String get voiceDiagTitle => zh ? '本机语音引擎检测' : 'Device Speech Engine Status';
+  String get missingVoiceHint => zh
+      ? '检测到本机可能缺少中文或英文离线语音包，可点击“安装/配置系统语音包”或切换到“神经网络语音 API”。'
+      : 'Chinese or English offline voice pack may be missing on this device. Tap "System Voice Pack Settings" or switch to Neural TTS API.';
 }

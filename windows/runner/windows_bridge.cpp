@@ -10,11 +10,117 @@
 
 #include "resource.h"
 
+struct SpeechProcessState {
+  CRITICAL_SECTION lock;
+  HANDLE active_process = nullptr;
+
+  SpeechProcessState() { ::InitializeCriticalSection(&lock); }
+  ~SpeechProcessState() {
+    CancelAndClose();
+    ::DeleteCriticalSection(&lock);
+  }
+
+  void SetProcess(HANDLE proc) {
+    ::EnterCriticalSection(&lock);
+    if (active_process != nullptr) {
+      ::TerminateProcess(active_process, 0);
+      ::CloseHandle(active_process);
+    }
+    active_process = proc;
+    ::LeaveCriticalSection(&lock);
+  }
+
+  void ClearIfMatch(HANDLE proc) {
+    ::EnterCriticalSection(&lock);
+    if (active_process == proc) {
+      ::CloseHandle(active_process);
+      active_process = nullptr;
+    }
+    ::LeaveCriticalSection(&lock);
+  }
+
+  void CancelAndClose() {
+    ::EnterCriticalSection(&lock);
+    if (active_process != nullptr) {
+      ::TerminateProcess(active_process, 0);
+      ::CloseHandle(active_process);
+      active_process = nullptr;
+    }
+    ::LeaveCriticalSection(&lock);
+  }
+};
+
 namespace {
 
 struct WindowEnumContext {
   flutter::EncodableList* list;
 };
+
+struct SpeechThreadPayload {
+  HWND hwnd;
+  UINT done_msg;
+  unsigned int generation;
+  bool resume_ringtone;
+  std::wstring neural_wav_path;
+  std::wstring ps_command;
+  std::shared_ptr<SpeechProcessState> state;
+};
+
+DWORD WINAPI SpeechWorkerThread(LPVOID param) {
+  std::unique_ptr<SpeechThreadPayload> task(
+      static_cast<SpeechThreadPayload*>(param));
+  if (!task) return 0;
+
+  bool played_neural = false;
+  if (!task->neural_wav_path.empty()) {
+    DWORD attrs = ::GetFileAttributesW(task->neural_wav_path.c_str());
+    if (attrs != INVALID_FILE_ATTRIBUTES) {
+      BOOL ok = ::PlaySoundW(task->neural_wav_path.c_str(), nullptr,
+                             SND_FILENAME | SND_SYNC | SND_NODEFAULT);
+      played_neural = (ok != 0);
+    }
+  }
+
+  if (!played_neural && !task->ps_command.empty()) {
+    std::vector<wchar_t> cmd_buf(task->ps_command.begin(),
+                                 task->ps_command.end());
+    cmd_buf.push_back(L'\0');
+
+    STARTUPINFOW si = {};
+    si.cb = sizeof(STARTUPINFOW);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION pi = {};
+    if (::CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, FALSE,
+                         CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+      ::CloseHandle(pi.hThread);
+      HANDLE wait_handle = nullptr;
+      if (::DuplicateHandle(::GetCurrentProcess(), pi.hProcess,
+                            ::GetCurrentProcess(), &wait_handle, SYNCHRONIZE,
+                            FALSE, 0)) {
+        if (task->state) {
+          task->state->SetProcess(pi.hProcess);
+        } else {
+          ::CloseHandle(pi.hProcess);
+        }
+        ::WaitForSingleObject(wait_handle, 25000);
+        ::CloseHandle(wait_handle);
+        if (task->state) {
+          task->state->ClearIfMatch(pi.hProcess);
+        }
+      } else {
+        ::WaitForSingleObject(pi.hProcess, 25000);
+        ::CloseHandle(pi.hProcess);
+      }
+    }
+  }
+
+  if (task->resume_ringtone && ::IsWindow(task->hwnd)) {
+    ::PostMessageW(task->hwnd, task->done_msg,
+                   static_cast<WPARAM>(task->generation), 0);
+  }
+  return 0;
+}
 
 bool ContainsCaseInsensitive(const std::wstring& haystack,
                              const std::wstring& needle) {
@@ -22,6 +128,46 @@ bool ContainsCaseInsensitive(const std::wstring& haystack,
       haystack.begin(), haystack.end(), needle.begin(), needle.end(),
       [](wchar_t a, wchar_t b) { return std::towlower(a) == std::towlower(b); });
   return it != haystack.end();
+}
+
+void ScanVoiceRegistryKey(const wchar_t* subkey,
+                          int* count,
+                          bool* has_zh,
+                          bool* has_en) {
+  HKEY root = nullptr;
+  if (::RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey, 0, KEY_READ, &root) !=
+      ERROR_SUCCESS) {
+    return;
+  }
+  DWORD idx = 0;
+  wchar_t name_buf[256] = {};
+  DWORD name_len = 255;
+  while (::RegEnumKeyExW(root, idx, name_buf, &name_len, nullptr, nullptr,
+                         nullptr, nullptr) == ERROR_SUCCESS) {
+    std::wstring token_name(name_buf, name_len);
+    (*count)++;
+    if (ContainsCaseInsensitive(token_name, L"zh-CN") ||
+        ContainsCaseInsensitive(token_name, L"zh-TW") ||
+        ContainsCaseInsensitive(token_name, L"zh-HK") ||
+        ContainsCaseInsensitive(token_name, L"Huihui") ||
+        ContainsCaseInsensitive(token_name, L"Yaoyao") ||
+        ContainsCaseInsensitive(token_name, L"Kangkang") ||
+        ContainsCaseInsensitive(token_name, L"Xiaoxiao") ||
+        ContainsCaseInsensitive(token_name, L"Yunxi")) {
+      *has_zh = true;
+    }
+    if (ContainsCaseInsensitive(token_name, L"en-US") ||
+        ContainsCaseInsensitive(token_name, L"en-GB") ||
+        ContainsCaseInsensitive(token_name, L"David") ||
+        ContainsCaseInsensitive(token_name, L"Zira") ||
+        ContainsCaseInsensitive(token_name, L"Mark") ||
+        ContainsCaseInsensitive(token_name, L"Aria")) {
+      *has_en = true;
+    }
+    idx++;
+    name_len = 255;
+  }
+  ::RegCloseKey(root);
 }
 
 BOOL CALLBACK EnumChatWindowsProc(HWND hwnd, LPARAM lparam) {
@@ -104,7 +250,9 @@ bool GetBoolArg(const flutter::EncodableMap& args,
 }  // namespace
 
 WindowsBridge::WindowsBridge(HWND hwnd, flutter::FlutterEngine* engine)
-    : hwnd_(hwnd), engine_(engine) {}
+    : hwnd_(hwnd),
+      engine_(engine),
+      speech_state_(std::make_shared<SpeechProcessState>()) {}
 
 WindowsBridge::~WindowsBridge() {
   Shutdown();
@@ -127,6 +275,9 @@ void WindowsBridge::Initialize() {
 }
 
 void WindowsBridge::Shutdown() {
+  call_alert_active_ = false;
+  speech_generation_++;
+  CancelActiveSpeech();
   StopRingtone();
   if (hotkey_registered_) {
     ::UnregisterHotKey(hwnd_, kHotkeyQuickCapture);
@@ -155,6 +306,16 @@ bool WindowsBridge::HandleWindowMessage(HWND hwnd,
         return true;
       }
       return false;
+    }
+
+    case kSpeechDoneMessage: {
+      unsigned int finished_gen = static_cast<unsigned int>(wparam);
+      if (call_alert_active_ && call_play_ringtone_ &&
+          finished_gen == speech_generation_) {
+        StartRingtone(current_ringtone_wav_);
+      }
+      *result = 0;
+      return true;
     }
 
     case WM_COMMAND: {
@@ -216,6 +377,19 @@ void WindowsBridge::HandleMethodCall(
     return;
   }
 
+  if (method == "getTtsDiagnostics") {
+    result->Success(flutter::EncodableValue(CollectTtsDiagnostics()));
+    return;
+  }
+
+  if (method == "openTtsSettings") {
+    HINSTANCE exec_res = ::ShellExecuteW(hwnd_, L"open", L"ms-settings:speech",
+                                         nullptr, nullptr, SW_SHOWNORMAL);
+    bool opened = reinterpret_cast<INT_PTR>(exec_res) > 32;
+    result->Success(flutter::EncodableValue(opened));
+    return;
+  }
+
   if (method == "configureWindows" && args != nullptr) {
     minimize_to_tray_on_close_ =
         GetBoolArg(*args, "minimizeToTrayOnClose", true);
@@ -229,19 +403,35 @@ void WindowsBridge::HandleMethodCall(
     std::wstring title = Utf8ToWide(GetStringArg(*args, "title", "Help to Watch"));
     std::wstring body = Utf8ToWide(GetStringArg(*args, "body", ""));
     std::wstring wav_path = Utf8ToWide(GetStringArg(*args, "wavPath", ""));
+    bool play_ringtone = GetBoolArg(*args, "playRingtone", true);
     std::wstring speak_text = Utf8ToWide(GetStringArg(*args, "speakText", ""));
+    std::wstring speak_lang = Utf8ToWide(GetStringArg(*args, "speakLang", "en"));
+    std::wstring neural_wav =
+        Utf8ToWide(GetStringArg(*args, "neuralAudioPath", ""));
 
+    call_alert_active_ = true;
+    call_play_ringtone_ = play_ringtone;
+    current_ringtone_wav_ = wav_path;
     RestoreAndFocusWindow(true);
-    StartRingtone(wav_path);
     ShowTrayBalloon(title, body);
-    if (!speak_text.empty()) {
-      SpeakTextAsync(speak_text);
+
+    if (!speak_text.empty() || !neural_wav.empty()) {
+      // Speak clearly first (no ringtone clash), then resume ringtone only if playRingtone is enabled
+      SpeakOrPlayAsync(speak_text, speak_lang, neural_wav, play_ringtone);
+    } else if (play_ringtone) {
+      StartRingtone(wav_path);
+    } else {
+      StopRingtone();
     }
     result->Success(flutter::EncodableValue(true));
     return;
   }
 
   if (method == "stopCallAlert") {
+    call_alert_active_ = false;
+    call_play_ringtone_ = false;
+    speech_generation_++;
+    CancelActiveSpeech();
     StopRingtone();
     ClearTopmost();
     result->Success(flutter::EncodableValue(true));
@@ -259,8 +449,12 @@ void WindowsBridge::HandleMethodCall(
 
   if (method == "speakText" && args != nullptr) {
     std::wstring text = Utf8ToWide(GetStringArg(*args, "text", ""));
-    if (!text.empty()) {
-      SpeakTextAsync(text);
+    std::wstring lang = Utf8ToWide(GetStringArg(*args, "languageCode", "en"));
+    std::wstring audio_wav =
+        Utf8ToWide(GetStringArg(*args, "audioFilePath", ""));
+    if (!text.empty() || !audio_wav.empty()) {
+      SpeakOrPlayAsync(text, lang, audio_wav,
+                       call_alert_active_ && call_play_ringtone_);
     }
     result->Success(flutter::EncodableValue(true));
     return;
@@ -388,44 +582,138 @@ void WindowsBridge::StopRingtone() {
   ::PlaySoundW(nullptr, nullptr, 0);
 }
 
-void WindowsBridge::SpeakTextAsync(const std::wstring& text) {
+void WindowsBridge::CancelActiveSpeech() {
+  if (speech_state_) {
+    speech_state_->CancelAndClose();
+  }
+}
+
+void WindowsBridge::SpeakOrPlayAsync(const std::wstring& text,
+                                     const std::wstring& lang,
+                                     const std::wstring& neural_wav_path,
+                                     bool resume_ringtone_after) {
+  CancelActiveSpeech();
+  StopRingtone();
+  speech_generation_++;
+  unsigned int gen = speech_generation_;
+
   std::wstring clean = text;
   for (auto& ch : clean) {
     if (ch == L'\'' || ch == L'\r' || ch == L'\n') {
       ch = L' ';
     }
   }
-  if (clean.size() > 260) {
-    clean.resize(260);
+  if (clean.size() > 420) {
+    clean.resize(420);
   }
 
-  std::wstring ps_script =
-      L"Add-Type -AssemblyName System.Speech; "
-      L"$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-      L"$s.Rate = 0; $s.Speak('" +
-      clean + L"');";
+  // Detect CJK directly in case caller passed fallback 'en'
+  bool has_cjk = false;
+  for (wchar_t ch : clean) {
+    if (ch >= 0x4E00 && ch <= 0x9FFF) {
+      has_cjk = true;
+      break;
+    }
+  }
+  std::wstring lang_prefix =
+      (has_cjk || ContainsCaseInsensitive(lang, L"zh")) ? L"zh" : L"en";
 
-  std::string encoded = Base64EncodeUtf16Le(ps_script);
-  std::wstring cmd = L"powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " +
-                     Utf8ToWide(encoded);
+  // Dual-engine PowerShell 5.1-safe script:
+  // 1) Try WinRT OneCore natural voices matching $want* via DataReader -> MemoryStream -> SoundPlayer
+  // 2) Fallback to SAPI5 System.Speech matching $want* (or default voice if language pack missing)
+  std::wstring ps_cmd;
+  if (!clean.empty()) {
+    std::wstring ps_script =
+        L"$text = '" + clean + L"'; "
+        L"$want = '" + lang_prefix + L"'; "
+        L"$spoken = $false; "
+        L"try { "
+        L"  [void][Windows.Media.SpeechSynthesis.SpeechSynthesizer,Windows.Media.SpeechSynthesis,ContentType=WindowsRuntime]; "
+        L"  [void][Windows.Storage.Streams.DataReader,Windows.Storage.Streams,ContentType=WindowsRuntime]; "
+        L"  $v = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices | Where-Object { $_.Language -like \"$want*\" } | Select-Object -First 1; "
+        L"  if ($v) { "
+        L"    $synth = New-Object Windows.Media.SpeechSynthesis.SpeechSynthesizer; "
+        L"    $synth.Voice = $v; "
+        L"    $op = $synth.SynthesizeTextToStreamAsync($text); "
+        L"    $tries = 0; while ($op.Status -eq 0 -and $tries -lt 300) { Start-Sleep -Milliseconds 25; $tries++; } "
+        L"    if ($op.Status -eq 1) { "
+        L"      $stream = $op.GetResults(); "
+        L"      $size = [uint32]$stream.Size; "
+        L"      if ($size -gt 44) { "
+        L"        $reader = New-Object Windows.Storage.Streams.DataReader($stream.GetInputStreamAt(0)); "
+        L"        $loadOp = $reader.LoadAsync($size); "
+        L"        $lt = 0; while ($loadOp.Status -eq 0 -and $lt -lt 200) { Start-Sleep -Milliseconds 20; $lt++; } "
+        L"        $bytes = New-Object byte[] $size; "
+        L"        $reader.ReadBytes($bytes); "
+        L"        $ms = New-Object System.IO.MemoryStream(,$bytes); "
+        L"        $player = New-Object System.Media.SoundPlayer($ms); "
+        L"        $player.PlaySync(); "
+        L"        $player.Dispose(); $ms.Dispose(); $reader.Dispose(); $stream.Dispose(); "
+        L"        $spoken = $true; "
+        L"      } "
+        L"    } "
+        L"    $synth.Dispose(); "
+        L"  } "
+        L"} catch {} "
+        L"if (-not $spoken) { "
+        L"  Add-Type -AssemblyName System.Speech; "
+        L"  $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        L"  $s.Volume = 100; $s.Rate = 0; "
+        L"  $sv = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -like \"$want*\" } | Select-Object -First 1; "
+        L"  if ($sv) { $s.SelectVoice($sv.VoiceInfo.Name); } "
+        L"  $s.Speak($text); $s.Dispose(); "
+        L"}";
 
-  std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
-  cmd_buf.push_back(L'\0');
+    std::string encoded = Base64EncodeUtf16Le(ps_script);
+    ps_cmd =
+        L"powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " +
+        Utf8ToWide(encoded);
+  }
 
-  STARTUPINFOW si = {};
-  si.cb = sizeof(STARTUPINFOW);
-  si.dwFlags = STARTF_USESHOWWINDOW;
-  si.wShowWindow = SW_HIDE;
-  PROCESS_INFORMATION pi = {};
-  if (::CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, FALSE,
-                       CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-    ::CloseHandle(pi.hThread);
-    ::CloseHandle(pi.hProcess);
+  auto* payload = new SpeechThreadPayload{
+      hwnd_,
+      kSpeechDoneMessage,
+      gen,
+      resume_ringtone_after,
+      neural_wav_path,
+      ps_cmd,
+      speech_state_,
+  };
+  HANDLE th = ::CreateThread(nullptr, 0, SpeechWorkerThread, payload, 0, nullptr);
+  if (th != nullptr) {
+    ::CloseHandle(th);
+  } else {
+    delete payload;
   }
 }
 
+flutter::EncodableMap WindowsBridge::CollectTtsDiagnostics() const {
+  int count = 0;
+  bool has_zh = false;
+  bool has_en = false;
+  ScanVoiceRegistryKey(
+      L"SOFTWARE\\Microsoft\\Speech_OneCore\\Voices\\Tokens", &count, &has_zh,
+      &has_en);
+  ScanVoiceRegistryKey(L"SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens", &count,
+                       &has_zh, &has_en);
+
+  flutter::EncodableMap out;
+  out[flutter::EncodableValue("available")] =
+      flutter::EncodableValue(count > 0);
+  out[flutter::EncodableValue("engineName")] =
+      flutter::EncodableValue("Windows OneCore + SAPI5");
+  out[flutter::EncodableValue("hasChineseVoice")] =
+      flutter::EncodableValue(has_zh);
+  out[flutter::EncodableValue("hasEnglishVoice")] =
+      flutter::EncodableValue(has_en);
+  out[flutter::EncodableValue("installedVoiceCount")] =
+      flutter::EncodableValue(count);
+  out[flutter::EncodableValue("details")] = flutter::EncodableValue(
+      std::string("Windows Speech Voices: ") + std::to_string(count));
+  return out;
+}
+
 void WindowsBridge::HandleQuickCaptureHotkey() {
-  // Identify foreground window title to hint which app the user copied from (WeChat, QQ, Chrome, etc.)
   std::wstring source_hint;
   HWND fg = ::GetForegroundWindow();
   if (fg != nullptr && fg != hwnd_) {
@@ -436,7 +724,6 @@ void WindowsBridge::HandleQuickCaptureHotkey() {
     }
   }
 
-  // Read Unicode text from Windows clipboard
   std::wstring clip_text;
   if (::OpenClipboard(hwnd_)) {
     HANDLE hdata = ::GetClipboardData(CF_UNICODETEXT);

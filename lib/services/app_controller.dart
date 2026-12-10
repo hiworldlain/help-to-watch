@@ -17,11 +17,12 @@ import 'imap_email_service.dart';
 import 'lan_sync_service.dart';
 import 'native_platform_bridge.dart';
 import 'ringtone_generator.dart';
+import 'speech_service.dart';
 import 'update_service.dart';
 import 'windows_toast_reader.dart';
 
 /// Central application controller coordinating storage, platform capture engines,
-/// IMAP email polling, LAN sync, hybrid message analysis, GitHub updates, and call-style alarms.
+/// IMAP email polling, LAN sync, hybrid message analysis, GitHub updates, speech, and call-style alarms.
 class AppController extends ChangeNotifier {
   final DatabaseService db;
   final AnalyzerService analyzer;
@@ -30,6 +31,7 @@ class AppController extends ChangeNotifier {
   final NativePlatformBridge nativeBridge;
   final WindowsToastReader windowsToastReader;
   final UpdateService updateService;
+  final SpeechService speechService;
   final Uuid _uuid = const Uuid();
 
   AppSettings _settings = const AppSettings();
@@ -37,6 +39,7 @@ class AppController extends ChangeNotifier {
   List<ReminderTask> _tasks = [];
   List<EmailAccount> _emailAccounts = [];
   PlatformPermissionStatus _platformStatus = const PlatformPermissionStatus();
+  TtsDiagnostics _ttsDiagnostics = const TtsDiagnostics();
   List<String> _localLanIps = [];
 
   UpdateCheckResult? _latestUpdate;
@@ -56,6 +59,7 @@ class AppController extends ChangeNotifier {
   Timer? _androidDrainTimer;
   Timer? _emailPollTimer;
   bool _initialized = false;
+  bool _inMemoryMode = false;
 
   AppController({
     DatabaseService? db,
@@ -65,13 +69,15 @@ class AppController extends ChangeNotifier {
     NativePlatformBridge? nativeBridge,
     WindowsToastReader? windowsToastReader,
     UpdateService? updateService,
+    SpeechService? speechService,
   })  : db = db ?? DatabaseService(),
         analyzer = analyzer ?? AnalyzerService(),
         emailService = emailService ?? ImapEmailService(),
         lanSync = lanSync ?? LanSyncService(),
         nativeBridge = nativeBridge ?? NativePlatformBridge(),
         windowsToastReader = windowsToastReader ?? WindowsToastReader(),
-        updateService = updateService ?? UpdateService();
+        updateService = updateService ?? UpdateService(),
+        speechService = speechService ?? SpeechService();
 
   // -------------------- Public Getters --------------------
 
@@ -81,6 +87,7 @@ class AppController extends ChangeNotifier {
   List<ReminderTask> get tasks => List.unmodifiable(_tasks);
   List<EmailAccount> get emailAccounts => List.unmodifiable(_emailAccounts);
   PlatformPermissionStatus get platformStatus => _platformStatus;
+  TtsDiagnostics get ttsDiagnostics => _ttsDiagnostics;
   List<String> get localLanIps => List.unmodifiable(_localLanIps);
   UpdateCheckResult? get latestUpdate => _latestUpdate;
   bool get isCheckingUpdate => _isCheckingUpdate;
@@ -115,6 +122,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> init({bool inMemory = false}) async {
     if (_initialized) return;
+    _inMemoryMode = inMemory;
 
     if (inMemory) {
       db.openInMemory();
@@ -221,7 +229,9 @@ class AppController extends ChangeNotifier {
     _isCheckingUpdate = true;
     if (!silent) notifyListeners();
     try {
-      final result = await updateService.checkGitHub();
+      final result = await updateService.checkGitHub(
+        channel: _settings.updateChannel,
+      );
       _latestUpdate = result;
       if (result.hasAnyUpdate) {
         _updateBannerDismissed = false;
@@ -272,6 +282,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> refreshPlatformStatus() async {
     _platformStatus = await nativeBridge.getStatus();
+    _ttsDiagnostics = await nativeBridge.getTtsDiagnostics();
     _localLanIps = await LanSyncService.getLocalIpv4Addresses();
     notifyListeners();
   }
@@ -813,18 +824,25 @@ class AppController extends ChangeNotifier {
     if (!task.triggerTime!.isAfter(DateTime.now())) return;
 
     if (Platform.isAndroid) {
+      final script = SpeechScriptBuilder.buildCallScript(
+        task,
+        uiZh: _settings.isZh,
+      );
       await nativeBridge.scheduleNativeAlarm(
         taskId: task.id,
         title: task.title,
         remark: task.remark,
         originalMessage: task.originalMessage,
         eventTimeText: _formatEventTimeForCall(task),
+        spokenText: script.text,
+        spokenLang: script.languageCode,
         sourceLabel: task.source.label(zh: _settings.isZh),
         sender: task.sender,
         triggerAtMs: task.triggerTime!.millisecondsSinceEpoch,
         isCallStyle: task.alertMode == AlertMode.call,
-        speakAloud: _settings.enableVoiceReadout,
-        vibrate: _settings.enableVibration,
+        playRingtone: _settings.effectivePlayRingtone,
+        speakAloud: _settings.effectiveAutoSpeak,
+        vibrate: _settings.effectiveVibrate,
         languageCode: _settings.languageCode,
       );
     }
@@ -852,11 +870,8 @@ class AppController extends ChangeNotifier {
             body: task.remark.isNotEmpty ? task.remark : task.originalMessage,
             taskId: task.id,
           );
-          if (_settings.enableVoiceReadout && Platform.isWindows) {
-            await nativeBridge.speakText(
-              '${task.title}. ${task.remark}',
-              languageCode: _settings.languageCode,
-            );
+          if (_settings.effectiveAutoSpeak && Platform.isWindows) {
+            await speakTaskAloud(marked);
           }
           notifyListeners();
         }
@@ -877,16 +892,32 @@ class AppController extends ChangeNotifier {
       notifyListeners();
     }
 
+    final script = SpeechScriptBuilder.buildCallScript(
+      task,
+      uiZh: _settings.isZh,
+    );
+    String? neuralWav;
+    if (_settings.effectiveAutoSpeak && _settings.isNeuralTtsConfigured) {
+      neuralWav = await speechService.synthesizeNeuralWav(
+        text: script.text,
+        settings: _settings,
+      );
+    }
+
     await nativeBridge.triggerImmediateCallAlarm(
       taskId: task.id,
       title: task.title,
       remark: task.remark,
       originalMessage: task.originalMessage,
       eventTimeText: _formatEventTimeForCall(task),
+      spokenText: script.text,
+      spokenLang: script.languageCode,
+      neuralAudioPath: neuralWav,
       sourceLabel: task.source.label(zh: _settings.isZh),
       sender: task.sender,
-      speakAloud: _settings.enableVoiceReadout,
-      vibrate: _settings.enableVibration,
+      playRingtone: _settings.effectivePlayRingtone,
+      speakAloud: _settings.effectiveAutoSpeak,
+      vibrate: _settings.effectiveVibrate,
       languageCode: _settings.languageCode,
       windowsWavPath: _windowsWavPath,
     );
@@ -932,13 +963,57 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Speaks any task's full extracted title, time, remark, and original message aloud.
+  Future<void> speakTaskAloud(ReminderTask task) async {
+    final script = SpeechScriptBuilder.buildCallScript(
+      task,
+      uiZh: _settings.isZh,
+    );
+    String? neuralWav;
+    if (_settings.isNeuralTtsConfigured) {
+      neuralWav = await speechService.synthesizeNeuralWav(
+        text: script.text,
+        settings: _settings,
+      );
+    }
+    await nativeBridge.speakText(
+      script.text,
+      languageCode: script.languageCode,
+      audioFilePath: neuralWav,
+    );
+  }
+
   Future<void> speakActiveCallAgain() async {
     final task = _activeCallTask;
     if (task == null) return;
-    final text = _settings.isZh
-        ? '重要日程提醒，${task.title}。${task.remark}'
-        : 'Important reminder: ${task.title}. ${task.remark}';
-    await nativeBridge.speakText(text, languageCode: _settings.languageCode);
+    await speakTaskAloud(task);
+  }
+
+  /// Speaks a live diagnostic test readout immediately from Settings.
+  Future<void> testVoiceReadout() async {
+    if (activeTasks.isNotEmpty) {
+      await speakTaskAloud(activeTasks.first);
+      return;
+    }
+    final sample = _settings.isZh
+        ? '语音播报测试成功。重要日程提醒：明天下午三点半参加项目评审会议，备注：请提前准备好演示文稿。'
+        : 'Voice readout test succeeded. Important reminder: Product review meeting tomorrow at 3:30 PM. Remark: Bring Q4 slides.';
+    final lang = SpeechScriptBuilder.detectLanguage(
+      sample,
+      fallback: _settings.languageCode,
+    );
+    String? neuralWav;
+    if (_settings.isNeuralTtsConfigured) {
+      neuralWav = await speechService.synthesizeNeuralWav(
+        text: sample,
+        settings: _settings,
+      );
+    }
+    await nativeBridge.speakText(
+      sample,
+      languageCode: lang,
+      audioFilePath: neuralWav,
+    );
   }
 
   // -------------------- Settings Management --------------------
@@ -950,8 +1025,13 @@ class AppController extends ChangeNotifier {
         next.lanSyncToken != _settings.lanSyncToken;
     final pollChanged =
         next.emailPollIntervalMinutes != _settings.emailPollIntervalMinutes;
+    final updateChannelChanged =
+        next.updateChannel != _settings.updateChannel;
 
     _settings = next;
+    if (updateChannelChanged) {
+      _latestUpdate = null;
+    }
     db.saveSettings(_settings);
     notifyListeners();
 
@@ -972,6 +1052,10 @@ class AppController extends ChangeNotifier {
 
     if (pollChanged) {
       _restartEmailPollTimer();
+    }
+
+    if (updateChannelChanged && !_inMemoryMode) {
+      unawaited(checkForUpdates());
     }
   }
 }
