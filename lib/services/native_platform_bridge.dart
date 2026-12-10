@@ -2,12 +2,32 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
 
+import 'speech_service.dart';
+
+enum NativeInstallStatus {
+  launched,
+  permissionRequired,
+  unsupported,
+  error,
+}
+
+class NativeInstallResult {
+  final NativeInstallStatus status;
+  final String? message;
+
+  const NativeInstallResult({
+    required this.status,
+    this.message,
+  });
+}
+
 /// Platform permission & capability status returned by Android or Windows native bridges.
 class PlatformPermissionStatus {
   final bool notificationListenerEnabled;
   final bool postNotificationsGranted;
   final bool exactAlarmGranted;
   final bool batteryOptimizationIgnored;
+  final bool canInstallPackages;
   final bool windowsBridgeReady;
   final bool hotkeyRegistered;
   final bool startWithWindowsEnabled;
@@ -17,6 +37,7 @@ class PlatformPermissionStatus {
     this.postNotificationsGranted = true,
     this.exactAlarmGranted = true,
     this.batteryOptimizationIgnored = false,
+    this.canInstallPackages = true,
     this.windowsBridgeReady = false,
     this.hotkeyRegistered = false,
     this.startWithWindowsEnabled = false,
@@ -29,6 +50,7 @@ class PlatformPermissionStatus {
       postNotificationsGranted: map['postNotificationsGranted'] != false,
       exactAlarmGranted: map['exactAlarmGranted'] != false,
       batteryOptimizationIgnored: map['batteryOptimizationIgnored'] == true,
+      canInstallPackages: map['canInstallPackages'] != false,
       windowsBridgeReady: map['windowsBridgeReady'] == true,
       hotkeyRegistered: map['hotkeyRegistered'] == true,
       startWithWindowsEnabled: map['startWithWindowsEnabled'] == true,
@@ -87,6 +109,23 @@ class NativePlatformBridge {
     } catch (_) {
       return const PlatformPermissionStatus();
     }
+  }
+
+  Future<TtsDiagnostics> getTtsDiagnostics() async {
+    if (!isAndroid && !isWindows) return const TtsDiagnostics();
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getTtsDiagnostics');
+      return TtsDiagnostics.fromMap(res);
+    } catch (_) {
+      return const TtsDiagnostics();
+    }
+  }
+
+  Future<void> openTtsSettings() async {
+    if (!isAndroid && !isWindows) return;
+    try {
+      await _channel.invokeMethod('openTtsSettings');
+    } catch (_) {}
   }
 
   /// Fetches any buffered Android notifications captured while the Flutter UI was closed,
@@ -149,10 +188,13 @@ class NativePlatformBridge {
     required String remark,
     String originalMessage = '',
     String eventTimeText = '',
+    String spokenText = '',
+    String spokenLang = 'en',
     required String sourceLabel,
     required String sender,
     required int triggerAtMs,
     required bool isCallStyle,
+    bool playRingtone = true,
     required bool speakAloud,
     required bool vibrate,
     required String languageCode,
@@ -165,10 +207,13 @@ class NativePlatformBridge {
         'remark': remark,
         'originalMessage': originalMessage,
         'eventTimeText': eventTimeText,
+        'spokenText': spokenText,
+        'spokenLang': spokenLang,
         'sourceLabel': sourceLabel,
         'sender': sender,
         'triggerAtMs': triggerAtMs,
         'isCallStyle': isCallStyle,
+        'playRingtone': playRingtone,
         'speakAloud': speakAloud,
         'vibrate': vibrate,
         'languageCode': languageCode,
@@ -190,8 +235,12 @@ class NativePlatformBridge {
     required String remark,
     String originalMessage = '',
     String eventTimeText = '',
+    String spokenText = '',
+    String spokenLang = 'en',
+    String? neuralAudioPath,
     required String sourceLabel,
     required String sender,
+    bool playRingtone = true,
     required bool speakAloud,
     required bool vibrate,
     required String languageCode,
@@ -205,8 +254,12 @@ class NativePlatformBridge {
           'remark': remark,
           'originalMessage': originalMessage,
           'eventTimeText': eventTimeText,
+          'spokenText': spokenText,
+          'spokenLang': spokenLang,
+          'neuralAudioPath': neuralAudioPath ?? '',
           'sourceLabel': sourceLabel,
           'sender': sender,
+          'playRingtone': playRingtone,
           'speakAloud': speakAloud,
           'vibrate': vibrate,
           'languageCode': languageCode,
@@ -218,7 +271,10 @@ class NativePlatformBridge {
               ? remark
               : (originalMessage.isNotEmpty ? originalMessage : title),
           'wavPath': windowsWavPath ?? '',
-          'speakText': speakAloud ? _buildSpokenText(title, remark, sender, languageCode) : '',
+          'playRingtone': playRingtone,
+          'speakText': speakAloud ? spokenText : '',
+          'speakLang': spokenLang,
+          'neuralAudioPath': speakAloud ? (neuralAudioPath ?? '') : '',
           'languageCode': languageCode,
         });
       }
@@ -251,14 +307,21 @@ class NativePlatformBridge {
     } catch (_) {}
   }
 
-  /// Speaks text aloud using native Windows SAPI TTS or Android TextToSpeech.
-  Future<void> speakText(String text, {String languageCode = 'en'}) async {
-    if (text.trim().isEmpty) return;
+  /// Speaks text aloud using optional pre-synthesized Neural TTS WAV file or native OS TTS.
+  Future<void> speakText(
+    String text, {
+    String languageCode = 'en',
+    String? audioFilePath,
+  }) async {
+    if (text.trim().isEmpty && (audioFilePath == null || audioFilePath.isEmpty)) {
+      return;
+    }
     try {
       if (isWindows || isAndroid) {
         await _channel.invokeMethod('speakText', {
           'text': text,
           'languageCode': languageCode,
+          'audioFilePath': audioFilePath ?? '',
         });
       }
     } catch (_) {}
@@ -309,6 +372,67 @@ class NativePlatformBridge {
     return false;
   }
 
+  /// Launches the native OS installer for an already-downloaded update package:
+  /// - Android: opens system PackageInstaller via UpdateFileProvider (`content://`)
+  ///   or redirects to "Allow Unknown Apps" settings (`permissionRequired`).
+  /// - Windows x64: starts Inno Setup `.exe` (`/SILENT /CLOSEAPPLICATIONS`) and exits app.
+  Future<NativeInstallResult> installUpdatePackage(
+    String filePath, {
+    bool exitAppOnWindows = true,
+  }) async {
+    if (!isAndroid && !isWindows) {
+      return const NativeInstallResult(
+        status: NativeInstallStatus.unsupported,
+        message: 'In-app installer is supported on Android and Windows x64',
+      );
+    }
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'installUpdate',
+        {
+          'filePath': filePath,
+          'exitApp': exitAppOnWindows,
+        },
+      );
+      final statusStr = (res?['status'] as String? ?? '').trim();
+      final msg = res?['message'] as String?;
+      if (statusStr == 'launched') {
+        return NativeInstallResult(
+          status: NativeInstallStatus.launched,
+          message: msg,
+        );
+      }
+      if (statusStr == 'permission_required') {
+        return NativeInstallResult(
+          status: NativeInstallStatus.permissionRequired,
+          message: msg,
+        );
+      }
+      return NativeInstallResult(
+        status: NativeInstallStatus.error,
+        message: msg ?? 'Installer returned status: $statusStr',
+      );
+    } catch (e) {
+      return NativeInstallResult(
+        status: NativeInstallStatus.error,
+        message: '$e',
+      );
+    }
+  }
+
+  /// Opens Android "Install Unknown Apps" settings for Help to Watch.
+  Future<bool> openInstallPermissionSettings() async {
+    if (!isAndroid) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'openInstallPermissionSettings',
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Clears native notification dedupe cache on Android so re-tested messages are captured cleanly.
   Future<void> clearNotificationDedupe() async {
     if (!isAndroid) return;
@@ -323,21 +447,5 @@ class NativePlatformBridge {
     try {
       await _channel.invokeMethod('requestRebindNotificationListener');
     } catch (_) {}
-  }
-
-  static String _buildSpokenText(
-    String title,
-    String remark,
-    String sender,
-    String languageCode,
-  ) {
-    if (languageCode == 'zh') {
-      final who = sender.isNotEmpty ? '来自 $sender，' : '';
-      final note = remark.isNotEmpty ? '备注：$remark' : '';
-      return '重要日程提醒，$who$title。$note';
-    }
-    final who = sender.isNotEmpty ? 'from $sender, ' : '';
-    final note = remark.isNotEmpty ? 'Remark: $remark' : '';
-    return 'Important reminder $who$title. $note';
   }
 }

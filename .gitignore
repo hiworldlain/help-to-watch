@@ -51,5 +51,6 @@ app.*.map.json
 /dist/
 android/key.properties
 *.jks
+!android/app/sideload-keystore.jks
 *.keystore
 

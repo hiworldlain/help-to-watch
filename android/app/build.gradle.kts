@@ -31,6 +31,8 @@ android {
         versionName = flutter.versionName
     }
 
+val sideloadKeystoreFile = file("sideload-keystore.jks")
+
     signingConfigs {
         if (keystorePropertiesFile.exists()) {
             create("release") {
@@ -39,12 +41,19 @@ android {
                 storeFile = file(keystoreProperties.getProperty("storeFile"))
                 storePassword = keystoreProperties.getProperty("storePassword")
             }
+        } else if (sideloadKeystoreFile.exists()) {
+            create("release") {
+                keyAlias = "helptowatch"
+                keyPassword = "helptowatch2026"
+                storeFile = sideloadKeystoreFile
+                storePassword = "helptowatch2026"
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            signingConfig = if (keystorePropertiesFile.exists() || sideloadKeystoreFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
