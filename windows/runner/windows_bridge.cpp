@@ -1,0 +1,544 @@
+#include "windows_bridge.h"
+
+#include <mmsystem.h>
+
+#include <algorithm>
+#include <cwchar>
+#include <cwctype>
+#include <variant>
+#include <vector>
+
+#include "resource.h"
+
+namespace {
+
+struct WindowEnumContext {
+  flutter::EncodableList* list;
+};
+
+bool ContainsCaseInsensitive(const std::wstring& haystack,
+                             const std::wstring& needle) {
+  auto it = std::search(
+      haystack.begin(), haystack.end(), needle.begin(), needle.end(),
+      [](wchar_t a, wchar_t b) { return std::towlower(a) == std::towlower(b); });
+  return it != haystack.end();
+}
+
+BOOL CALLBACK EnumChatWindowsProc(HWND hwnd, LPARAM lparam) {
+  if (!::IsWindowVisible(hwnd)) {
+    return TRUE;
+  }
+  wchar_t title_buf[256] = {};
+  int title_len = ::GetWindowTextW(hwnd, title_buf, 255);
+  if (title_len <= 0) {
+    return TRUE;
+  }
+  wchar_t class_buf[128] = {};
+  ::GetClassNameW(hwnd, class_buf, 127);
+
+  std::wstring title(title_buf);
+  std::wstring cls(class_buf);
+
+  bool relevant = ContainsCaseInsensitive(cls, L"WeChat") ||
+                  ContainsCaseInsensitive(cls, L"TXGuiFoundation") ||
+                  ContainsCaseInsensitive(title, L"WeChat") ||
+                  title.find(L"\u5FAE\u4FE1") != std::wstring::npos ||
+                  ContainsCaseInsensitive(title, L"QQ") ||
+                  ContainsCaseInsensitive(title, L"WhatsApp") ||
+                  ContainsCaseInsensitive(title, L"Messenger") ||
+                  ContainsCaseInsensitive(title, L"Instagram") ||
+                  ContainsCaseInsensitive(title, L"Facebook") ||
+                  ContainsCaseInsensitive(title, L"Gmail") ||
+                  ContainsCaseInsensitive(title, L"Outlook");
+
+  if (!relevant) {
+    return TRUE;
+  }
+
+  auto* ctx = reinterpret_cast<WindowEnumContext*>(lparam);
+  auto wide_to_utf8 = [](const std::wstring& w) -> std::string {
+    if (w.empty()) return std::string();
+    int len = ::WideCharToMultiByte(CP_UTF8, 0, w.c_str(),
+                                    static_cast<int>(w.size()), nullptr, 0,
+                                    nullptr, nullptr);
+    if (len <= 0) return std::string();
+    std::string out(static_cast<size_t>(len), '\0');
+    ::WideCharToMultiByte(CP_UTF8, 0, w.c_str(), static_cast<int>(w.size()),
+                          &out[0], len, nullptr, nullptr);
+    return out;
+  };
+
+  flutter::EncodableMap entry;
+  entry[flutter::EncodableValue("className")] =
+      flutter::EncodableValue(wide_to_utf8(cls));
+  entry[flutter::EncodableValue("title")] =
+      flutter::EncodableValue(wide_to_utf8(title));
+  ctx->list->push_back(flutter::EncodableValue(entry));
+  return TRUE;
+}
+
+std::string GetStringArg(const flutter::EncodableMap& args,
+                         const char* key,
+                         const std::string& fallback = "") {
+  auto it = args.find(flutter::EncodableValue(key));
+  if (it != args.end()) {
+    if (const auto* val = std::get_if<std::string>(&it->second)) {
+      return *val;
+    }
+  }
+  return fallback;
+}
+
+bool GetBoolArg(const flutter::EncodableMap& args,
+                const char* key,
+                bool fallback) {
+  auto it = args.find(flutter::EncodableValue(key));
+  if (it != args.end()) {
+    if (const auto* val = std::get_if<bool>(&it->second)) {
+      return *val;
+    }
+  }
+  return fallback;
+}
+
+}  // namespace
+
+WindowsBridge::WindowsBridge(HWND hwnd, flutter::FlutterEngine* engine)
+    : hwnd_(hwnd), engine_(engine) {}
+
+WindowsBridge::~WindowsBridge() {
+  Shutdown();
+}
+
+void WindowsBridge::Initialize() {
+  channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      engine_->messenger(), "com.hiworldlain.help_to_watch/native",
+      &flutter::StandardMethodCodec::GetInstance());
+
+  channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) { HandleMethodCall(call, std::move(result)); });
+
+  AddTrayIcon();
+  hotkey_registered_ =
+      ::RegisterHotKey(hwnd_, kHotkeyQuickCapture, MOD_CONTROL | MOD_ALT, 'H') !=
+      0;
+}
+
+void WindowsBridge::Shutdown() {
+  StopRingtone();
+  if (hotkey_registered_) {
+    ::UnregisterHotKey(hwnd_, kHotkeyQuickCapture);
+    hotkey_registered_ = false;
+  }
+  RemoveTrayIcon();
+  channel_.reset();
+}
+
+bool WindowsBridge::HandleWindowMessage(HWND hwnd,
+                                        UINT message,
+                                        WPARAM wparam,
+                                        LPARAM lparam,
+                                        LRESULT* result) {
+  switch (message) {
+    case kTrayCallbackMessage: {
+      UINT event_msg = LOWORD(lparam);
+      if (event_msg == WM_LBUTTONUP || event_msg == WM_LBUTTONDBLCLK) {
+        RestoreAndFocusWindow(false);
+        *result = 0;
+        return true;
+      }
+      if (event_msg == WM_RBUTTONUP || event_msg == WM_CONTEXTMENU) {
+        ShowTrayContextMenu();
+        *result = 0;
+        return true;
+      }
+      return false;
+    }
+
+    case WM_COMMAND: {
+      UINT cmd = LOWORD(wparam);
+      if (cmd == kMenuOpenId) {
+        RestoreAndFocusWindow(false);
+        *result = 0;
+        return true;
+      }
+      if (cmd == kMenuQuitId) {
+        allow_real_close_ = true;
+        ::PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        *result = 0;
+        return true;
+      }
+      return false;
+    }
+
+    case WM_HOTKEY: {
+      if (static_cast<int>(wparam) == kHotkeyQuickCapture) {
+        HandleQuickCaptureHotkey();
+        *result = 0;
+        return true;
+      }
+      return false;
+    }
+
+    case WM_CLOSE: {
+      if (minimize_to_tray_on_close_ && !allow_real_close_ && tray_added_) {
+        ::ShowWindow(hwnd, SW_HIDE);
+        *result = 0;
+        return true;
+      }
+      return false;
+    }
+
+    default:
+      return false;
+  }
+}
+
+void WindowsBridge::HandleMethodCall(
+    const flutter::MethodCall<flutter::EncodableValue>& call,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  const std::string& method = call.method_name();
+  const auto* args =
+      call.arguments() ? std::get_if<flutter::EncodableMap>(call.arguments())
+                       : nullptr;
+
+  if (method == "getStatus") {
+    flutter::EncodableMap status;
+    status[flutter::EncodableValue("windowsBridgeReady")] =
+        flutter::EncodableValue(true);
+    status[flutter::EncodableValue("hotkeyRegistered")] =
+        flutter::EncodableValue(hotkey_registered_);
+    status[flutter::EncodableValue("startWithWindowsEnabled")] =
+        flutter::EncodableValue(IsStartWithWindowsEnabled());
+    result->Success(flutter::EncodableValue(status));
+    return;
+  }
+
+  if (method == "configureWindows" && args != nullptr) {
+    minimize_to_tray_on_close_ =
+        GetBoolArg(*args, "minimizeToTrayOnClose", true);
+    bool start_win = GetBoolArg(*args, "startWithWindows", false);
+    SetStartWithWindows(start_win);
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+
+  if (method == "startCallAlert" && args != nullptr) {
+    std::wstring title = Utf8ToWide(GetStringArg(*args, "title", "Help to Watch"));
+    std::wstring body = Utf8ToWide(GetStringArg(*args, "body", ""));
+    std::wstring wav_path = Utf8ToWide(GetStringArg(*args, "wavPath", ""));
+    std::wstring speak_text = Utf8ToWide(GetStringArg(*args, "speakText", ""));
+
+    RestoreAndFocusWindow(true);
+    StartRingtone(wav_path);
+    ShowTrayBalloon(title, body);
+    if (!speak_text.empty()) {
+      SpeakTextAsync(speak_text);
+    }
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+
+  if (method == "stopCallAlert") {
+    StopRingtone();
+    ClearTopmost();
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+
+  if (method == "showNotice" && args != nullptr) {
+    std::wstring title = Utf8ToWide(GetStringArg(*args, "title", "Help to Watch"));
+    std::wstring body = Utf8ToWide(GetStringArg(*args, "body", ""));
+    ShowTrayBalloon(title, body);
+    ::PlaySoundW(L"SystemNotification", nullptr, SND_ALIAS | SND_ASYNC);
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+
+  if (method == "speakText" && args != nullptr) {
+    std::wstring text = Utf8ToWide(GetStringArg(*args, "text", ""));
+    if (!text.empty()) {
+      SpeakTextAsync(text);
+    }
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+
+  if (method == "getDesktopChatWindows") {
+    result->Success(flutter::EncodableValue(CollectDesktopChatWindows()));
+    return;
+  }
+
+  result->NotImplemented();
+}
+
+void WindowsBridge::AddTrayIcon() {
+  if (tray_added_) return;
+  NOTIFYICONDATAW nid = {};
+  nid.cbSize = sizeof(NOTIFYICONDATAW);
+  nid.hWnd = hwnd_;
+  nid.uID = kTrayIconId;
+  nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+  nid.uCallbackMessage = kTrayCallbackMessage;
+  nid.hIcon = ::LoadIconW(::GetModuleHandleW(nullptr),
+                          MAKEINTRESOURCEW(IDI_APP_ICON));
+  if (!nid.hIcon) {
+    nid.hIcon = ::LoadIconW(nullptr, IDI_APPLICATION);
+  }
+  wcsncpy_s(nid.szTip, L"Help to Watch - Smart Message Radar", _TRUNCATE);
+  tray_added_ = ::Shell_NotifyIconW(NIM_ADD, &nid) != 0;
+}
+
+void WindowsBridge::RemoveTrayIcon() {
+  if (!tray_added_) return;
+  NOTIFYICONDATAW nid = {};
+  nid.cbSize = sizeof(NOTIFYICONDATAW);
+  nid.hWnd = hwnd_;
+  nid.uID = kTrayIconId;
+  ::Shell_NotifyIconW(NIM_DELETE, &nid);
+  tray_added_ = false;
+}
+
+void WindowsBridge::ShowTrayContextMenu() {
+  HMENU menu = ::CreatePopupMenu();
+  if (!menu) return;
+  ::AppendMenuW(menu, MF_STRING, kMenuOpenId, L"Open Help to Watch");
+  ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+  ::AppendMenuW(menu, MF_STRING, kMenuQuitId, L"Exit");
+
+  POINT pt = {};
+  ::GetCursorPos(&pt);
+  ::SetForegroundWindow(hwnd_);
+  ::TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0,
+                   hwnd_, nullptr);
+  ::DestroyMenu(menu);
+}
+
+void WindowsBridge::ShowTrayBalloon(const std::wstring& title,
+                                    const std::wstring& body) {
+  if (!tray_added_) AddTrayIcon();
+  if (!tray_added_) return;
+
+  NOTIFYICONDATAW nid = {};
+  nid.cbSize = sizeof(NOTIFYICONDATAW);
+  nid.hWnd = hwnd_;
+  nid.uID = kTrayIconId;
+  nid.uFlags = NIF_INFO;
+  nid.dwInfoFlags = NIIF_INFO;
+  wcsncpy_s(nid.szInfoTitle, title.c_str(), _TRUNCATE);
+  wcsncpy_s(nid.szInfo, body.c_str(), _TRUNCATE);
+  ::Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
+void WindowsBridge::RestoreAndFocusWindow(bool topmost) {
+  if (!::IsWindowVisible(hwnd_)) {
+    ::ShowWindow(hwnd_, SW_SHOW);
+  }
+  if (::IsIconic(hwnd_)) {
+    ::ShowWindow(hwnd_, SW_RESTORE);
+  }
+  if (topmost) {
+    ::SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+  }
+  ::SetForegroundWindow(hwnd_);
+
+  FLASHWINFO fwi = {};
+  fwi.cbSize = sizeof(FLASHWINFO);
+  fwi.hwnd = hwnd_;
+  fwi.dwFlags = FLASHW_ALL | FLASHW_TIMERNOFG;
+  fwi.uCount = 5;
+  ::FlashWindowEx(&fwi);
+}
+
+void WindowsBridge::ClearTopmost() {
+  ::SetWindowPos(hwnd_, HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+void WindowsBridge::StartRingtone(const std::wstring& wav_path) {
+  StopRingtone();
+  if (!wav_path.empty()) {
+    BOOL ok = ::PlaySoundW(wav_path.c_str(), nullptr,
+                           SND_FILENAME | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
+    if (ok) return;
+  }
+  ::PlaySoundW(L"SystemExclamation", nullptr, SND_ALIAS | SND_ASYNC);
+}
+
+void WindowsBridge::StopRingtone() {
+  ::PlaySoundW(nullptr, nullptr, 0);
+}
+
+void WindowsBridge::SpeakTextAsync(const std::wstring& text) {
+  std::wstring clean = text;
+  for (auto& ch : clean) {
+    if (ch == L'\'' || ch == L'\r' || ch == L'\n') {
+      ch = L' ';
+    }
+  }
+  if (clean.size() > 260) {
+    clean.resize(260);
+  }
+
+  std::wstring ps_script =
+      L"Add-Type -AssemblyName System.Speech; "
+      L"$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+      L"$s.Rate = 0; $s.Speak('" +
+      clean + L"');";
+
+  std::string encoded = Base64EncodeUtf16Le(ps_script);
+  std::wstring cmd = L"powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " +
+                     Utf8ToWide(encoded);
+
+  std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
+  cmd_buf.push_back(L'\0');
+
+  STARTUPINFOW si = {};
+  si.cb = sizeof(STARTUPINFOW);
+  si.dwFlags = STARTF_USESHOWWINDOW;
+  si.wShowWindow = SW_HIDE;
+  PROCESS_INFORMATION pi = {};
+  if (::CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, FALSE,
+                       CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    ::CloseHandle(pi.hThread);
+    ::CloseHandle(pi.hProcess);
+  }
+}
+
+void WindowsBridge::HandleQuickCaptureHotkey() {
+  // Identify foreground window title to hint which app the user copied from (WeChat, QQ, Chrome, etc.)
+  std::wstring source_hint;
+  HWND fg = ::GetForegroundWindow();
+  if (fg != nullptr && fg != hwnd_) {
+    wchar_t buf[256] = {};
+    int len = ::GetWindowTextW(fg, buf, 255);
+    if (len > 0) {
+      source_hint.assign(buf, static_cast<size_t>(len));
+    }
+  }
+
+  // Read Unicode text from Windows clipboard
+  std::wstring clip_text;
+  if (::OpenClipboard(hwnd_)) {
+    HANDLE hdata = ::GetClipboardData(CF_UNICODETEXT);
+    if (hdata != nullptr) {
+      const wchar_t* locked = static_cast<const wchar_t*>(::GlobalLock(hdata));
+      if (locked != nullptr) {
+        clip_text = locked;
+        ::GlobalUnlock(hdata);
+      }
+    }
+    ::CloseClipboard();
+  }
+
+  RestoreAndFocusWindow(false);
+
+  if (!clip_text.empty() && channel_) {
+    flutter::EncodableMap payload;
+    payload[flutter::EncodableValue("type")] =
+        flutter::EncodableValue("hotkey_capture");
+    payload[flutter::EncodableValue("text")] =
+        flutter::EncodableValue(WideToUtf8(clip_text));
+    payload[flutter::EncodableValue("sourceHint")] =
+        flutter::EncodableValue(WideToUtf8(source_hint));
+    channel_->InvokeMethod(
+        "onNativeEvent",
+        std::make_unique<flutter::EncodableValue>(payload));
+  }
+}
+
+bool WindowsBridge::SetStartWithWindows(bool enable) {
+  HKEY hkey = nullptr;
+  LONG open_res = ::RegOpenKeyExW(
+      HKEY_CURRENT_USER,
+      L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE,
+      &hkey);
+  if (open_res != ERROR_SUCCESS) return false;
+
+  bool ok = false;
+  if (enable) {
+    wchar_t exe_path[MAX_PATH] = {};
+    DWORD len = ::GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+      std::wstring value = L"\"" + std::wstring(exe_path) + L"\"";
+      DWORD bytes = static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t));
+      ok = ::RegSetValueExW(hkey, L"HelpToWatch", 0, REG_SZ,
+                            reinterpret_cast<const BYTE*>(value.c_str()),
+                            bytes) == ERROR_SUCCESS;
+    }
+  } else {
+    LONG del = ::RegDeleteValueW(hkey, L"HelpToWatch");
+    ok = (del == ERROR_SUCCESS || del == ERROR_FILE_NOT_FOUND);
+  }
+  ::RegCloseKey(hkey);
+  return ok;
+}
+
+bool WindowsBridge::IsStartWithWindowsEnabled() const {
+  HKEY hkey = nullptr;
+  LONG open_res = ::RegOpenKeyExW(
+      HKEY_CURRENT_USER,
+      L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_QUERY_VALUE,
+      &hkey);
+  if (open_res != ERROR_SUCCESS) return false;
+  DWORD type = 0;
+  LONG q = ::RegQueryValueExW(hkey, L"HelpToWatch", nullptr, &type, nullptr,
+                              nullptr);
+  ::RegCloseKey(hkey);
+  return q == ERROR_SUCCESS;
+}
+
+flutter::EncodableList WindowsBridge::CollectDesktopChatWindows() const {
+  flutter::EncodableList list;
+  WindowEnumContext ctx{&list};
+  ::EnumWindows(EnumChatWindowsProc, reinterpret_cast<LPARAM>(&ctx));
+  return list;
+}
+
+std::wstring WindowsBridge::Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) return std::wstring();
+  int len = ::MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(),
+                                  static_cast<int>(utf8.size()), nullptr, 0);
+  if (len <= 0) return std::wstring();
+  std::wstring out(static_cast<size_t>(len), L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(),
+                        static_cast<int>(utf8.size()), &out[0], len);
+  return out;
+}
+
+std::string WindowsBridge::WideToUtf8(const std::wstring& wide) {
+  if (wide.empty()) return std::string();
+  int len = ::WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+                                  static_cast<int>(wide.size()), nullptr, 0,
+                                  nullptr, nullptr);
+  if (len <= 0) return std::string();
+  std::string out(static_cast<size_t>(len), '\0');
+  ::WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+                        static_cast<int>(wide.size()), &out[0], len, nullptr,
+                        nullptr);
+  return out;
+}
+
+std::string WindowsBridge::Base64EncodeUtf16Le(const std::wstring& text) {
+  static constexpr char kTable[] =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
+  size_t len = text.size() * sizeof(wchar_t);
+  std::string out;
+  out.reserve(((len + 2) / 3) * 4);
+
+  for (size_t i = 0; i < len; i += 3) {
+    unsigned int n = static_cast<unsigned int>(bytes[i]) << 16;
+    if (i + 1 < len) n |= static_cast<unsigned int>(bytes[i + 1]) << 8;
+    if (i + 2 < len) n |= static_cast<unsigned int>(bytes[i + 2]);
+
+    out.push_back(kTable[(n >> 18) & 0x3F]);
+    out.push_back(kTable[(n >> 12) & 0x3F]);
+    out.push_back(i + 1 < len ? kTable[(n >> 6) & 0x3F] : '=');
+    out.push_back(i + 2 < len ? kTable[n & 0x3F] : '=');
+  }
+  return out;
+}

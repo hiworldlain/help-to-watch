@@ -1,0 +1,154 @@
+name: Release - Windows x64 & Android
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      ver: ${{ steps.meta.outputs.ver }}
+    steps:
+      - id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.version }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VER="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+
+  build-android:
+    name: Build Android APK
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test
+      - name: Generate Release Signing Keystore
+        run: |
+          keytool -genkey -v \
+            -keystore android/app/release-keystore.jks \
+            -storetype PKCS12 \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias helptowatch \
+            -storepass helptowatch2026 \
+            -keypass helptowatch2026 \
+            -dname "CN=Help to Watch, OU=hiworldlain, O=HelpToWatch, L=Internet, S=Global, C=US"
+          cat << 'EOF' > android/key.properties
+          storePassword=helptowatch2026
+          keyPassword=helptowatch2026
+          keyAlias=helptowatch
+          storeFile=release-keystore.jks
+          EOF
+      - name: Build Signed Android APK
+        run: |
+          flutter build apk --release --build-name=${{ needs.prepare.outputs.ver }}
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/HelpToWatch-${{ needs.prepare.outputs.tag }}-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: dist/*
+
+  build-windows:
+    name: Build Windows x64 Installer & Portable ZIP
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter config --enable-windows-desktop
+      - run: flutter pub get
+      - run: flutter build windows --release --build-name=${{ needs.prepare.outputs.ver }}
+      - name: Package Portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "dist\HelpToWatch-${{ needs.prepare.outputs.tag }}-windows-x64-portable.zip" -Force
+      - name: Build Windows Setup Installer
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DAppVersion=${{ needs.prepare.outputs.ver }}" installer\windows_setup.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare, build-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+      - name: Generate SHA-256 Checksums
+        working-directory: release-files
+        run: |
+          ls -la
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ needs.prepare.outputs.tag }}"
+          cat << 'EOF' > release-notes.md
+          ## Help to Watch (${TAG}) — Windows x64 & Android
+
+          Smart cross-platform message radar, bilingual (EN / 简体中文) task & time extractor, call-style ringing alarm, and remarks assistant for **WeChat, QQ, WhatsApp, Instagram, Facebook, and Email (Gmail / Outlook / QQ Mail / 163 / IMAP)**.
+
+          ### Downloads
+          - **Windows x64 Installer (Recommended):** `HelpToWatch-${TAG}-windows-x64-setup.exe`
+          - **Windows x64 Portable (No Install):** `HelpToWatch-${TAG}-windows-x64-portable.zip`
+          - **Android App (Android 8.0+):** `HelpToWatch-${TAG}-android.apk`
+
+          ### Highlights
+          - **Android Native Engine:** Official `NotificationListenerService` (WeChat, QQ, WhatsApp, Instagram, Facebook, Messenger, Gmail) + Lock-Screen Call-Style Alarm (`AlarmManager` + Ringtone + Vibration + Android TTS) + Share Sheet.
+          - **Windows x64 Native Engine:** Windows Notification Center (`wpndatabase.db`) read-only watcher + safe WeChat/QQ desktop window monitor + Global Quick-Capture Hotkey (`Ctrl+Alt+H`) + System Tray + Always-On-Top Ringing Overlay + Windows SAPI Voice Readout.
+          - **Direct Email IMAP:** Read-only TLS IMAP (`BODY.PEEK`) for Gmail (App Password), Outlook, QQ Mail, 163 Mail, iCloud, and custom IMAP.
+          - **Android ↔ Windows Local Wi-Fi Sync:** Forward mobile notifications directly to your PC over local Wi-Fi with PIN pairing (free & 100% private).
+          - **Hybrid Intelligence:** Built-in offline EN/中文 date/time & urgency parser + optional AI API (OpenAI, Gemini, DeepSeek, local Ollama, or custom OpenAI-compatible endpoint).
+          EOF
+          sed -i "s/\${TAG}/$TAG/g" release-notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" release-files/* \
+              --title "Help to Watch $TAG (Windows x64 + Android)" \
+              --notes-file release-notes.md
+          fi
