@@ -39,45 +39,41 @@ class _RemindersScreenState extends State<RemindersScreen> {
     final active = c.activeTasks.where(matches).toList();
     final completed = c.completedTasks.where(matches).toList();
 
+    final isNarrow = MediaQuery.sizeOf(context).width < 600;
+
     return Scaffold(
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+        padding: EdgeInsets.fromLTRB(isNarrow ? 14 : 20, 14, isNarrow ? 14 : 20, 96),
         children: [
           // Top hero header & action buttons
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.appName,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    s.appTagline,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
+              Text(
+                s.appName,
+                style: (isNarrow
+                        ? Theme.of(context).textTheme.titleLarge
+                        : Theme.of(context).textTheme.headlineSmall)
+                    ?.copyWith(fontWeight: FontWeight.w800),
               ),
+              const SizedBox(height: 2),
+              Text(
+                s.appTagline,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
                   FilledButton.tonalIcon(
                     onPressed: () => MessageTesterSheet.show(context, c),
-                    icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 17),
                     label: Text(s.simulateMessage),
                   ),
                   FilledButton.tonalIcon(
                     onPressed: () => c.triggerTestCallAlarm(),
-                    icon: const Icon(Icons.ring_volume_rounded, size: 18),
+                    icon: const Icon(Icons.ring_volume_rounded, size: 17),
                     label: Text(s.testCallNow),
                   ),
                   FilledButton.icon(
@@ -88,7 +84,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
                         await c.saveTask(created);
                       }
                     },
-                    icon: const Icon(Icons.add_alarm_rounded, size: 18),
+                    icon: const Icon(Icons.add_alarm_rounded, size: 17),
                     label: Text(s.newReminder),
                   ),
                 ],
@@ -107,7 +103,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                childAspectRatio: cols == 4 ? 2.6 : 2.3,
+                childAspectRatio: cols == 4 ? 2.6 : 1.95,
                 children: [
                   _StatCard(
                     icon: Icons.alarm_on_rounded,
@@ -155,11 +151,15 @@ class _RemindersScreenState extends State<RemindersScreen> {
             children: [
               const Icon(Icons.notifications_active_rounded, size: 20),
               const SizedBox(width: 8),
-              Text(
-                '${s.upcomingTitle} (${active.length})',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+              Expanded(
+                child: Text(
+                  '${s.upcomingTitle} (${active.length})',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
               ),
             ],
           ),
@@ -227,11 +227,15 @@ class _RemindersScreenState extends State<RemindersScreen> {
               children: [
                 const Icon(Icons.history_rounded, size: 20),
                 const SizedBox(width: 8),
-                Text(
-                  '${s.completedTitle} (${completed.length})',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                Expanded(
+                  child: Text(
+                    '${s.completedTitle} (${completed.length})',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
                 ),
               ],
             ),

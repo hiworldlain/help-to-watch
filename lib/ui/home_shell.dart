@@ -11,7 +11,8 @@ import 'widgets/call_alarm_overlay.dart';
 import 'widgets/task_editor_dialog.dart';
 
 /// Responsive application shell using NavigationRail on Windows x64 / desktop
-/// and NavigationBar on Android / mobile, with full-screen CallAlarmOverlay support.
+/// and NavigationBar on Android / mobile, with lifecycle resume hooks,
+/// GitHub update banner, and full-screen CallAlarmOverlay support.
 class HomeShell extends StatefulWidget {
   final AppController controller;
 
@@ -21,19 +22,28 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _selectedIndex = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_onControllerChanged);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_onControllerChanged);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      widget.controller.onAppResumed();
+    }
   }
 
   void _onControllerChanged() {
@@ -59,6 +69,40 @@ class _HomeShellState extends State<HomeShell> {
     setState(() {});
   }
 
+  Future<void> _triggerQuickUpdateCheck() async {
+    final c = widget.controller;
+    final zh = c.settings.isZh;
+    final s = S(zh);
+    final result = await c.checkForUpdates();
+    if (!mounted) return;
+    if (result.error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            zh ? '检查更新失败：${result.error}' : 'Update check failed: ${result.error}',
+          ),
+        ),
+      );
+    } else if (result.hasAnyUpdate) {
+      final tag = result.latestReleaseTag ?? result.shortMainSha;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${s.updateAvailableTitle}: $tag'),
+          action: SnackBarAction(
+            label: s.downloadUpdate,
+            onPressed: () => c.openUpdateDownload(),
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${s.upToDate} (v${result.currentVersion})'),
+        ),
+      );
+    }
+  }
+
   Widget _buildActiveScreen() {
     final c = widget.controller;
     return switch (_selectedIndex) {
@@ -70,6 +114,75 @@ class _HomeShellState extends State<HomeShell> {
     };
   }
 
+  Widget _buildUpdateBanner(S s, bool zh) {
+    final c = widget.controller;
+    final upd = c.latestUpdate;
+    if (!c.showUpdateBanner || upd == null) {
+      return const SizedBox.shrink();
+    }
+
+    final versionText = upd.hasReleaseUpdate
+        ? '${s.updateAvailableTitle}: ${upd.latestReleaseTag}'
+        : '${s.updateAvailableTitle} (main @ ${upd.shortMainSha})';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF4F46E5).withValues(alpha: 0.18),
+        border: Border(
+          bottom: BorderSide(
+            color: const Color(0xFF818CF8).withValues(alpha: 0.35),
+          ),
+        ),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.system_update_rounded,
+                size: 18,
+                color: Color(0xFF818CF8),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  versionText,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: () => c.openUpdateDownload(),
+                icon: const Icon(Icons.download_rounded, size: 16),
+                label: Text(s.downloadUpdate),
+              ),
+              IconButton(
+                tooltip: s.close,
+                visualDensity: VisualDensity.compact,
+                onPressed: () => c.dismissUpdateBanner(),
+                icon: const Icon(Icons.close_rounded, size: 18),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
@@ -78,6 +191,13 @@ class _HomeShellState extends State<HomeShell> {
     final isWide = MediaQuery.sizeOf(context).width >= 820;
 
     final activeCall = c.activeCallTask;
+
+    final mainContent = Column(
+      children: [
+        _buildUpdateBanner(s, zh),
+        Expanded(child: _buildActiveScreen()),
+      ],
+    );
 
     final body = isWide
         ? Scaffold(
@@ -90,39 +210,63 @@ class _HomeShellState extends State<HomeShell> {
                   extended: MediaQuery.sizeOf(context).width >= 1120,
                   leading: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Column(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF6366F1), Color(0xFF10B981)],
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Icon(
-                            Icons.radar_rounded,
-                            color: Colors.white,
-                            size: 26,
-                          ),
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF6366F1), Color(0xFF10B981)],
                         ),
-                      ],
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.radar_rounded,
+                        color: Colors.white,
+                        size: 26,
+                      ),
                     ),
                   ),
                   trailing: Expanded(
                     child: Align(
                       alignment: Alignment.bottomCenter,
                       child: Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: TextButton(
-                          onPressed: () => c.updateSettings(
-                            c.settings.copyWith(languageCode: zh ? 'en' : 'zh'),
-                          ),
-                          child: Text(
-                            zh ? 'EN' : '中文',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: s.checkUpdateNow,
+                              onPressed: c.isCheckingUpdate
+                                  ? null
+                                  : _triggerQuickUpdateCheck,
+                              icon: Badge(
+                                isLabelVisible:
+                                    c.latestUpdate?.hasAnyUpdate ?? false,
+                                child: c.isCheckingUpdate
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.system_update_rounded),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => c.updateSettings(
+                                c.settings.copyWith(
+                                  languageCode: zh ? 'en' : 'zh',
+                                ),
+                              ),
+                              child: Text(
+                                zh ? 'EN' : '中文',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -155,7 +299,7 @@ class _HomeShellState extends State<HomeShell> {
                   ],
                 ),
                 const VerticalDivider(width: 1),
-                Expanded(child: _buildActiveScreen()),
+                Expanded(child: mainContent),
               ],
             ),
           )
@@ -164,31 +308,50 @@ class _HomeShellState extends State<HomeShell> {
               title: Row(
                 children: [
                   Container(
-                    width: 30,
-                    height: 30,
+                    width: 28,
+                    height: 28,
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [Color(0xFF6366F1), Color(0xFF10B981)],
                       ),
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: const Icon(
                       Icons.radar_rounded,
                       color: Colors.white,
-                      size: 18,
+                      size: 16,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Text(
-                    s.appName,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 17,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.appName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
                 ],
               ),
               actions: [
+                IconButton(
+                  tooltip: s.checkUpdateNow,
+                  onPressed:
+                      c.isCheckingUpdate ? null : _triggerQuickUpdateCheck,
+                  icon: Badge(
+                    isLabelVisible: c.latestUpdate?.hasAnyUpdate ?? false,
+                    child: c.isCheckingUpdate
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.system_update_rounded, size: 20),
+                  ),
+                ),
                 TextButton(
                   onPressed: () => c.updateSettings(
                     c.settings.copyWith(languageCode: zh ? 'en' : 'zh'),
@@ -200,7 +363,7 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               ],
             ),
-            body: _buildActiveScreen(),
+            body: mainContent,
             bottomNavigationBar: NavigationBar(
               selectedIndex: _selectedIndex,
               onDestinationSelected: (i) => setState(() => _selectedIndex = i),

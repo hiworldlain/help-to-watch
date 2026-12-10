@@ -96,6 +96,9 @@ class AppSettings {
   final String lanSyncTargetHost;  // e.g. '192.168.1.100'
   final int lanSyncTargetPort;
 
+  // GitHub auto-update checking
+  final bool autoCheckUpdates;
+
   const AppSettings({
     this.languageCode = 'en',
     this.themeMode = 'dark',
@@ -133,6 +136,7 @@ class AppSettings {
     this.lanSyncPushEnabled = false,
     this.lanSyncTargetHost = '',
     this.lanSyncTargetPort = 58721,
+    this.autoCheckUpdates = true,
   });
 
   bool get isZh => languageCode == 'zh';
@@ -192,6 +196,7 @@ class AppSettings {
     bool? lanSyncPushEnabled,
     String? lanSyncTargetHost,
     int? lanSyncTargetPort,
+    bool? autoCheckUpdates,
   }) {
     return AppSettings(
       languageCode: languageCode ?? this.languageCode,
@@ -227,6 +232,7 @@ class AppSettings {
       lanSyncPushEnabled: lanSyncPushEnabled ?? this.lanSyncPushEnabled,
       lanSyncTargetHost: lanSyncTargetHost ?? this.lanSyncTargetHost,
       lanSyncTargetPort: lanSyncTargetPort ?? this.lanSyncTargetPort,
+      autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
     );
   }
 
@@ -260,6 +266,7 @@ class AppSettings {
     'lanSyncPushEnabled': lanSyncPushEnabled,
     'lanSyncTargetHost': lanSyncTargetHost,
     'lanSyncTargetPort': lanSyncTargetPort,
+    'autoCheckUpdates': autoCheckUpdates,
   };
 
   String encode() => jsonEncode(toJson());
@@ -312,6 +319,7 @@ class AppSettings {
         lanSyncTargetHost: map['lanSyncTargetHost'] as String? ?? '',
         lanSyncTargetPort:
             (map['lanSyncTargetPort'] as num?)?.toInt() ?? 58721,
+        autoCheckUpdates: map['autoCheckUpdates'] as bool? ?? true,
       );
     } catch (_) {
       return const AppSettings();

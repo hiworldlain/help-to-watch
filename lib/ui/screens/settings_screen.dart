@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_info.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/app_settings.dart';
 import '../../services/app_controller.dart';
 
 /// Settings screen for Bilingual Language switching (EN / 简体中文), Theme,
-/// Hybrid AI LLM API configuration, VIP contacts, keyword rules, and Call Alarm TTS.
+/// GitHub Update Sync (`main` & Releases), Hybrid AI LLM API configuration,
+/// VIP contacts, keyword rules, and Call Alarm TTS.
 class SettingsScreen extends StatefulWidget {
   final AppController controller;
 
@@ -83,20 +85,176 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final st = c.settings;
     final zh = st.isZh;
     final s = S(zh);
+    final isNarrow = MediaQuery.sizeOf(context).width < 600;
+    final upd = c.latestUpdate;
 
     return Scaffold(
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+        padding: EdgeInsets.fromLTRB(isNarrow ? 14 : 20, 16, isNarrow ? 14 : 20, 96),
         children: [
           Text(
             s.settingsTitle,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+            style: (isNarrow
+                    ? Theme.of(context).textTheme.titleLarge
+                    : Theme.of(context).textTheme.headlineSmall)
+                ?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 16),
 
-          // 1. Language & Appearance
+          // 1. Version & GitHub main Update Sync Card
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.system_update_rounded,
+                        color: Color(0xFF10B981),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.updateSection,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(s.updateDesc, style: Theme.of(context).textTheme.bodySmall),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest
+                          .withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${s.currentVersionLabel}: ${AppInfo.displayVersion}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        if (upd != null) ...[
+                          const SizedBox(height: 6),
+                          if (upd.error != null)
+                            Text(
+                              upd.error!,
+                              style: const TextStyle(color: Color(0xFFF43F5E), fontSize: 12),
+                            )
+                          else ...[
+                            if (upd.latestReleaseTag != null)
+                              Text(
+                                '${s.latestReleaseLabel}: ${upd.latestReleaseTag}',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            if (upd.shortMainSha.isNotEmpty)
+                              Text(
+                                '${s.latestMainLabel}: ${upd.shortMainSha}'
+                                '${(upd.latestMainMessage ?? '').isNotEmpty ? ' — ${upd.latestMainMessage}' : ''}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Icon(
+                                  upd.hasAnyUpdate
+                                      ? Icons.new_releases_rounded
+                                      : Icons.check_circle_rounded,
+                                  size: 16,
+                                  color: upd.hasAnyUpdate
+                                      ? const Color(0xFFF59E0B)
+                                      : const Color(0xFF10B981),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    upd.hasAnyUpdate
+                                        ? '${s.updateAvailableTitle}!'
+                                        : s.upToDate,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                      color: upd.hasAnyUpdate
+                                          ? const Color(0xFFF59E0B)
+                                          : const Color(0xFF10B981),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(s.autoCheckUpdatesLabel),
+                    value: st.autoCheckUpdates,
+                    onChanged: (v) =>
+                        c.updateSettings(st.copyWith(autoCheckUpdates: v)),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: c.isCheckingUpdate
+                            ? null
+                            : () => c.checkForUpdates(),
+                        icon: c.isCheckingUpdate
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.sync_rounded, size: 17),
+                        label: Text(
+                          c.isCheckingUpdate
+                              ? s.checkingUpdates
+                              : s.checkUpdateNow,
+                        ),
+                      ),
+                      if (upd?.hasAnyUpdate ?? false)
+                        FilledButton.tonalIcon(
+                          onPressed: () => c.openUpdateDownload(),
+                          icon: const Icon(Icons.download_rounded, size: 17),
+                          label: Text(s.downloadUpdate),
+                        ),
+                      OutlinedButton.icon(
+                        onPressed: () => c.openReleasePage(),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: Text(s.openReleases),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => c.openMainBranch(),
+                        icon: const Icon(Icons.code_rounded, size: 16),
+                        label: Text(s.openMainBranch),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // 2. Language & Appearance (Responsive Wrap for narrow mobile screens)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -111,9 +269,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 12),
-                  Row(
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.spaceBetween,
                     children: [
-                      Expanded(child: Text(s.languageLabel)),
+                      Text(s.languageLabel),
                       SegmentedButton<String>(
                         segments: const [
                           ButtonSegment(value: 'en', label: Text('English')),
@@ -127,9 +289,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Row(
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.spaceBetween,
                     children: [
-                      Expanded(child: Text(s.themeLabel)),
+                      Text(s.themeLabel),
                       SegmentedButton<String>(
                         segments: [
                           ButtonSegment(value: 'dark', label: Text(s.themeDark)),
@@ -150,7 +316,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // 2. Hybrid AI LLM Analyzer
+          // 3. Hybrid AI LLM Analyzer
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -177,14 +343,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text(s.aiDesc, style: Theme.of(context).textTheme.bodySmall),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<AiProvider>(
+                    isExpanded: true,
                     initialValue: st.aiProvider,
                     decoration: InputDecoration(labelText: s.aiProviderLabel),
                     items: [
                       DropdownMenuItem(
                         value: AiProvider.disabled,
-                        child: Text(zh
-                            ? '仅使用离线内置解析引擎（免费/隐私）'
-                            : 'Offline Local Engine Only (Free & Private)'),
+                        child: Text(
+                          zh
+                              ? '仅使用离线内置解析引擎（免费/隐私）'
+                              : 'Offline Local Engine Only (Free & Private)',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       const DropdownMenuItem(
                         value: AiProvider.openai,
@@ -204,7 +374,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       DropdownMenuItem(
                         value: AiProvider.custom,
-                        child: Text(zh ? '自定义 OpenAI 兼容接口' : 'Custom OpenAI-Compatible API'),
+                        child: Text(zh
+                            ? '自定义 OpenAI 兼容接口'
+                            : 'Custom OpenAI-Compatible API'),
                       ),
                     ],
                     onChanged: (provider) {
@@ -228,26 +400,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       decoration: InputDecoration(labelText: s.aiApiKeyLabel),
                     ),
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: TextField(
-                            controller: _baseUrlCtrl,
-                            decoration:
-                                InputDecoration(labelText: s.aiBaseUrlLabel),
+                    if (isNarrow) ...[
+                      TextField(
+                        controller: _baseUrlCtrl,
+                        decoration:
+                            InputDecoration(labelText: s.aiBaseUrlLabel),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _modelCtrl,
+                        decoration: InputDecoration(labelText: s.aiModelLabel),
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller: _baseUrlCtrl,
+                              decoration:
+                                  InputDecoration(labelText: s.aiBaseUrlLabel),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: _modelCtrl,
-                            decoration:
-                                InputDecoration(labelText: s.aiModelLabel),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _modelCtrl,
+                              decoration:
+                                  InputDecoration(labelText: s.aiModelLabel),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
                     const SizedBox(height: 12),
                     Wrap(
                       spacing: 10,
@@ -294,7 +478,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // 3. VIP, Keywords & Threshold Rules
+          // 4. VIP, Keywords & Threshold Rules
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -321,7 +505,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     controller: _boostCtrl,
                     decoration: InputDecoration(
                       labelText: s.boostKeywordsLabel,
-                      hintText: zh ? '例如: 面试, 合同, 航班' : 'e.g. interview, contract, flight',
+                      hintText: zh
+                          ? '例如: 面试, 合同, 航班'
+                          : 'e.g. interview, contract, flight',
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -329,7 +515,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     controller: _muteCtrl,
                     decoration: InputDecoration(
                       labelText: s.muteKeywordsLabel,
-                      hintText: zh ? '例如: 广告, 拼团, 推广' : 'e.g. newsletter, promo, sale',
+                      hintText: zh
+                          ? '例如: 广告, 拼团, 推广'
+                          : 'e.g. newsletter, promo, sale',
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -372,7 +560,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // 4. Call-Style Alarm & Voice Readout
+          // 5. Call-Style Alarm & Voice Readout
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),

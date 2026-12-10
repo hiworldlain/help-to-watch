@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
+import '../core/app_info.dart';
 import '../models/app_settings.dart';
 import '../models/captured_message.dart';
 import '../models/email_account.dart';
@@ -15,10 +17,11 @@ import 'imap_email_service.dart';
 import 'lan_sync_service.dart';
 import 'native_platform_bridge.dart';
 import 'ringtone_generator.dart';
+import 'update_service.dart';
 import 'windows_toast_reader.dart';
 
 /// Central application controller coordinating storage, platform capture engines,
-/// IMAP email polling, LAN sync, hybrid message analysis, and call-style alarms.
+/// IMAP email polling, LAN sync, hybrid message analysis, GitHub updates, and call-style alarms.
 class AppController extends ChangeNotifier {
   final DatabaseService db;
   final AnalyzerService analyzer;
@@ -26,6 +29,7 @@ class AppController extends ChangeNotifier {
   final LanSyncService lanSync;
   final NativePlatformBridge nativeBridge;
   final WindowsToastReader windowsToastReader;
+  final UpdateService updateService;
   final Uuid _uuid = const Uuid();
 
   AppSettings _settings = const AppSettings();
@@ -34,6 +38,10 @@ class AppController extends ChangeNotifier {
   List<EmailAccount> _emailAccounts = [];
   PlatformPermissionStatus _platformStatus = const PlatformPermissionStatus();
   List<String> _localLanIps = [];
+
+  UpdateCheckResult? _latestUpdate;
+  bool _isCheckingUpdate = false;
+  bool _updateBannerDismissed = false;
 
   ReminderTask? _activeCallTask;
   String? _pendingEditTaskId;
@@ -45,6 +53,7 @@ class AppController extends ChangeNotifier {
 
   Timer? _schedulerTimer;
   Timer? _windowsWatcherTimer;
+  Timer? _androidDrainTimer;
   Timer? _emailPollTimer;
   bool _initialized = false;
 
@@ -55,12 +64,14 @@ class AppController extends ChangeNotifier {
     LanSyncService? lanSync,
     NativePlatformBridge? nativeBridge,
     WindowsToastReader? windowsToastReader,
+    UpdateService? updateService,
   })  : db = db ?? DatabaseService(),
         analyzer = analyzer ?? AnalyzerService(),
         emailService = emailService ?? ImapEmailService(),
         lanSync = lanSync ?? LanSyncService(),
         nativeBridge = nativeBridge ?? NativePlatformBridge(),
-        windowsToastReader = windowsToastReader ?? WindowsToastReader();
+        windowsToastReader = windowsToastReader ?? WindowsToastReader(),
+        updateService = updateService ?? UpdateService();
 
   // -------------------- Public Getters --------------------
 
@@ -71,6 +82,10 @@ class AppController extends ChangeNotifier {
   List<EmailAccount> get emailAccounts => List.unmodifiable(_emailAccounts);
   PlatformPermissionStatus get platformStatus => _platformStatus;
   List<String> get localLanIps => List.unmodifiable(_localLanIps);
+  UpdateCheckResult? get latestUpdate => _latestUpdate;
+  bool get isCheckingUpdate => _isCheckingUpdate;
+  bool get showUpdateBanner =>
+      !_updateBannerDismissed && (_latestUpdate?.hasAnyUpdate ?? false);
   ReminderTask? get activeCallTask => _activeCallTask;
   String? get pendingEditTaskId => _pendingEditTaskId;
   bool get isSyncingEmails => _isSyncingEmails;
@@ -125,10 +140,13 @@ class AppController extends ChangeNotifier {
 
       // Drain any Android notifications or alarm responses captured while UI was backgrounded
       if (Platform.isAndroid) {
-        final pending = await nativeBridge.drainPendingEvents();
-        for (final evt in pending) {
-          await _handleNativeEvent(evt);
-        }
+        await nativeBridge.requestRebindNotificationListener();
+        await drainAndroidPendingEvents();
+        // Periodic lightweight drain safety-net in case EventChannel pauses in background
+        _androidDrainTimer = Timer.periodic(
+          const Duration(seconds: 3),
+          (_) => drainAndroidPendingEvents(),
+        );
       }
 
       // Wire LAN sync callback & start server if enabled
@@ -159,16 +177,86 @@ class AppController extends ChangeNotifier {
       }
 
       _restartEmailPollTimer();
+
+      // Silently check GitHub Releases & main branch on startup if enabled
+      if (_settings.autoCheckUpdates) {
+        Future<void>.delayed(const Duration(seconds: 3), () {
+          if (_initialized) {
+            unawaited(checkForUpdates(silent: true));
+          }
+        });
+      }
     }
 
     _initialized = true;
     notifyListeners();
   }
 
+  /// Called by HomeShell when the app returns to foreground (AppLifecycleState.resumed).
+  Future<void> onAppResumed() async {
+    if (!_initialized) return;
+    await refreshPlatformStatus();
+    if (Platform.isAndroid) {
+      await nativeBridge.requestRebindNotificationListener();
+      await drainAndroidPendingEvents();
+    } else if (Platform.isWindows) {
+      await _tickWindowsWatchers();
+    }
+  }
+
+  /// Drains any buffered Android notifications / alarm actions safely.
+  Future<void> drainAndroidPendingEvents() async {
+    if (!Platform.isAndroid) return;
+    final pending = await nativeBridge.drainPendingEvents();
+    for (final evt in pending) {
+      await _handleNativeEvent(evt);
+    }
+  }
+
+  /// Checks GitHub Releases and `main` branch for newer versions.
+  Future<UpdateCheckResult> checkForUpdates({bool silent = false}) async {
+    if (_isCheckingUpdate && _latestUpdate != null) {
+      return _latestUpdate!;
+    }
+    _isCheckingUpdate = true;
+    if (!silent) notifyListeners();
+    try {
+      final result = await updateService.checkGitHub();
+      _latestUpdate = result;
+      if (result.hasAnyUpdate) {
+        _updateBannerDismissed = false;
+      }
+      return result;
+    } finally {
+      _isCheckingUpdate = false;
+      notifyListeners();
+    }
+  }
+
+  void dismissUpdateBanner() {
+    _updateBannerDismissed = true;
+    notifyListeners();
+  }
+
+  Future<bool> openUpdateDownload() async {
+    final url = _latestUpdate?.bestUpdateUrl ?? AppInfo.releasesUrl;
+    return nativeBridge.openUrl(url);
+  }
+
+  Future<bool> openReleasePage() async {
+    final url = _latestUpdate?.releasePageUrl ?? AppInfo.releasesUrl;
+    return nativeBridge.openUrl(url);
+  }
+
+  Future<bool> openMainBranch() async {
+    return nativeBridge.openUrl(AppInfo.mainBranchUrl);
+  }
+
   @override
   void dispose() {
     _schedulerTimer?.cancel();
     _windowsWatcherTimer?.cancel();
+    _androidDrainTimer?.cancel();
     _emailPollTimer?.cancel();
     lanSync.stopServer();
     nativeBridge.dispose();
@@ -281,10 +369,16 @@ class AppController extends ChangeNotifier {
     } else if (type == 'alarm_action') {
       final action = event['action'] as String? ?? '';
       final taskId = event['taskId'] as String? ?? '';
+      if (_activeCallTask?.id == taskId || taskId.startsWith('demo-call-')) {
+        _activeCallTask = null;
+        notifyListeners();
+      }
       final task = db.getTaskById(taskId);
       if (task == null) return;
       if (action == 'done') {
         await markTaskDone(task.id);
+      } else if (action == 'dismiss') {
+        await dismissTask(task.id);
       } else if (action == 'snooze') {
         final mins = (event['minutes'] as num?)?.toInt() ?? _settings.defaultSnoozeMinutes;
         await snoozeTask(task.id, Duration(minutes: mins));
@@ -611,7 +705,12 @@ class AppController extends ChangeNotifier {
   }
 
   int clearNoiseMessages() {
-    final removed = db.clearLowPriorityMessages();
+    final maxScore = (_settings.noticeThresholdScore - 1).clamp(0, 99);
+    final removed = db.clearLowPriorityMessages(maxScore: maxScore);
+    // Reset transient dedupe caches so newly tested or repeated messages are captured cleanly
+    _lastClipboardText = '';
+    _lastDesktopWindowTitles.clear();
+    unawaited(nativeBridge.clearNotificationDedupe());
     _reloadFromDb();
     notifyListeners();
     return removed;
@@ -702,6 +801,12 @@ class AppController extends ChangeNotifier {
 
   // -------------------- Reminder Scheduler & Call-Style Alarm --------------------
 
+  String _formatEventTimeForCall(ReminderTask task) {
+    final dt = task.eventTime ?? task.triggerTime;
+    if (dt == null) return '';
+    return DateFormat('yyyy-MM-dd HH:mm').format(dt);
+  }
+
   Future<void> _schedulePlatformAlarmIfNeeded(ReminderTask task) async {
     if (!task.isActive || task.triggerTime == null) return;
     if (task.alertMode == AlertMode.silent) return;
@@ -712,6 +817,8 @@ class AppController extends ChangeNotifier {
         taskId: task.id,
         title: task.title,
         remark: task.remark,
+        originalMessage: task.originalMessage,
+        eventTimeText: _formatEventTimeForCall(task),
         sourceLabel: task.source.label(zh: _settings.isZh),
         sender: task.sender,
         triggerAtMs: task.triggerTime!.millisecondsSinceEpoch,
@@ -757,15 +864,25 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// Immediately rings the full-screen Call-Style Alarm for a task (or a live demo call).
+  /// Immediately rings the full-screen Call-Style Alarm for a task.
+  /// On Android, launches the native full-screen opaque CallAlarmActivity directly
+  /// without stacking a second Flutter overlay underneath.
+  /// On Windows / desktop / tests, renders the 100% opaque Flutter CallAlarmOverlay.
   Future<void> triggerCallAlarmForTask(ReminderTask task) async {
-    _activeCallTask = task;
-    notifyListeners();
+    if (!Platform.isAndroid) {
+      _activeCallTask = task;
+      notifyListeners();
+    } else {
+      _activeCallTask = null;
+      notifyListeners();
+    }
 
     await nativeBridge.triggerImmediateCallAlarm(
       taskId: task.id,
       title: task.title,
       remark: task.remark,
+      originalMessage: task.originalMessage,
+      eventTimeText: _formatEventTimeForCall(task),
       sourceLabel: task.source.label(zh: _settings.isZh),
       sender: task.sender,
       speakAloud: _settings.enableVoiceReadout,
@@ -775,8 +892,13 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  /// Launches a realistic demo Call-Style Alarm so users can immediately test ringtone & TTS.
+  /// Launches a Call-Style Alarm using the user's real latest extracted reminder
+  /// when available, or a realistic sample call if no reminders exist yet.
   Future<void> triggerTestCallAlarm() async {
+    if (activeTasks.isNotEmpty) {
+      await triggerCallAlarmForTask(activeTasks.first);
+      return;
+    }
     final now = DateTime.now();
     final demoTask = ReminderTask(
       id: 'demo-call-${now.millisecondsSinceEpoch}',
