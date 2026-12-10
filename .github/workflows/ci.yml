@@ -36,7 +36,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release --dart-define=APP_VERSION=1.2.0 --dart-define=GIT_SHA=${{ github.sha }}
+      - run: flutter build apk --release --dart-define=APP_VERSION=1.2.0 --dart-define=GIT_SHA=${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/upload-artifact@v4
         with:
           name: help-to-watch-v1.2.0-android-apk
@@ -54,7 +54,7 @@ jobs:
           cache: true
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get
-      - run: flutter build windows --release --dart-define=APP_VERSION=1.2.0 --dart-define=GIT_SHA=${{ github.sha }}
+      - run: flutter build windows --release --dart-define=APP_VERSION=1.2.0 --dart-define=GIT_SHA=${{ github.event.pull_request.head.sha || github.sha }}
       - name: Package Portable ZIP
         shell: pwsh
         run: |
