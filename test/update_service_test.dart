@@ -7,11 +7,37 @@ import 'package:help_to_watch/services/update_service.dart';
 
 void main() {
   group('UpdateService - Version Comparison & Asset Picking', () {
-    test('compares semantic versions accurately with or without v prefix', () {
+    test('compares semantic versions & SemVer 2.0.0 pre-releases accurately', () {
       expect(UpdateService.compareVersions('v1.2.0', '1.1.0'), greaterThan(0));
       expect(UpdateService.compareVersions('v1.1.0', '1.1.0'), 0);
       expect(UpdateService.compareVersions('1.0.9', '1.1.0'), lessThan(0));
       expect(UpdateService.compareVersions('2.0.0', 'v1.9.9'), greaterThan(0));
+
+      // v1.3.0 Pre-release ordering: 1.2.0 < 1.3.0-beta.4 < 1.3.0-beta.14 < 1.3.0-rc.1 < 1.3.0
+      expect(
+        UpdateService.compareVersions('v1.3.0-beta.4', '1.2.0'),
+        greaterThan(0),
+      );
+      expect(
+        UpdateService.compareVersions('v1.3.0-beta.14', 'v1.3.0-beta.4'),
+        greaterThan(0),
+      );
+      expect(
+        UpdateService.compareVersions('v1.3.0-rc.1', 'v1.3.0-beta.14'),
+        greaterThan(0),
+      );
+      expect(
+        UpdateService.compareVersions('v1.3.0', '1.3.0-beta.14'),
+        greaterThan(0),
+      );
+      expect(
+        UpdateService.compareVersions('1.3.0-beta.14', 'v1.3.0-beta.14'),
+        0,
+      );
+      expect(
+        UpdateService.compareCoreVersions('1.3.0', 'v1.3.0-beta.14'),
+        0,
+      );
     });
 
     test('picks .apk for android and -setup.exe for windows', () {
@@ -318,6 +344,97 @@ void main() {
       expect(stableRes.shortMainSha, '717e673');
       expect(stableRes.hasReleaseUpdate, isTrue);
       expect(stableRes.bestUpdateUrl, endsWith('HelpToWatch-v1.0.0-android.apk'));
+    });
+
+    test('Beta channel resolves auto-published GitHub Pre-release direct .apk & .exe assets with canInstallInApp=true even under API 403', () async {
+      final mockClient = MockClient((request) async {
+        if (request.url.host == 'api.github.com') {
+          return http.Response('{"message":"API rate limit exceeded"}', 403);
+        }
+        if (request.url.path.endsWith('.git/info/refs')) {
+          return http.Response(
+            '001e# service=git-upload-pack\n'
+            '003d717e673d2630598e09fa7b0224d19b2e04d45112 refs/heads/main\n'
+            '0047ccc333332630598e09fa7b0224d19b2e04d45112 refs/heads/release/v1.3.0\n'
+            '003ed928ae9ccc18bdaeb92ddf9727f9262c5640a7e0 refs/tags/v1.0.0\n'
+            '0046ccc333332630598e09fa7b0224d19b2e04d45112 refs/tags/v1.3.0-beta.15\n',
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/releases.atom')) {
+          return http.Response(
+            '''<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <link rel="alternate" href="https://github.com/hiworldlain/help-to-watch/releases/tag/v1.3.0-beta.15"/>
+    <title>Help to Watch v1.3.0-beta.15 — Beta Pre-release</title>
+  </entry>
+  <entry>
+    <link rel="alternate" href="https://github.com/hiworldlain/help-to-watch/releases/tag/v1.0.0"/>
+    <title>Help to Watch v1.0.0</title>
+  </entry>
+</feed>''',
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/commits/release/v1.3.0.atom')) {
+          return http.Response(
+            '''<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <link href="https://github.com/hiworldlain/help-to-watch/commit/ccc333332630598e09fa7b0224d19b2e04d45112"/>
+    <title>feat(v1.3.0): auto pre-release &amp; in-app update</title>
+    <updated>2026-12-10T13:00:00Z</updated>
+  </entry>
+</feed>''',
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final service = UpdateService(client: mockClient);
+
+      // Upgrading from v1.3.0-beta.14 -> v1.3.0-beta.15 on Android
+      final androidBeta = await service.checkGitHub(
+        channel: UpdateChannel.beta,
+        currentVersionOverride: '1.3.0-beta.14',
+        currentShaOverride: 'aaa1111',
+        platformOverride: 'android',
+      );
+      expect(androidBeta.error, isNull);
+      expect(androidBeta.isBetaBuild, isTrue);
+      expect(androidBeta.trackedRef, 'release/v1.3.0');
+      expect(androidBeta.latestReleaseTag, 'v1.3.0-beta.15');
+      expect(androidBeta.hasReleaseUpdate, isTrue);
+      expect(androidBeta.canInstallInApp, isTrue);
+      expect(
+        androidBeta.directDownloadUrl,
+        'https://github.com/hiworldlain/help-to-watch/releases/download/v1.3.0-beta.15/HelpToWatch-v1.3.0-beta.15-android.apk',
+      );
+
+      // Upgrading from v1.2.0 -> v1.3.0-beta.15 on Windows x64
+      final winBeta = await service.checkGitHub(
+        channel: UpdateChannel.beta,
+        currentVersionOverride: '1.2.0',
+        currentShaOverride: '5dbd9e6',
+        platformOverride: 'windows',
+      );
+      expect(winBeta.canInstallInApp, isTrue);
+      expect(
+        winBeta.directDownloadUrl,
+        'https://github.com/hiworldlain/help-to-watch/releases/download/v1.3.0-beta.15/HelpToWatch-v1.3.0-beta.15-windows-x64-setup.exe',
+      );
+
+      // Already running v1.3.0-beta.15 (ccc3333) -> Up to date!
+      final alreadyLatest = await service.checkGitHub(
+        channel: UpdateChannel.beta,
+        currentVersionOverride: '1.3.0-beta.15',
+        currentShaOverride: 'ccc3333',
+        platformOverride: 'android',
+      );
+      expect(alreadyLatest.hasAnyUpdate, isFalse);
+      expect(alreadyLatest.canInstallInApp, isFalse);
     });
   });
 }

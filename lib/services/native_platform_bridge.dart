@@ -4,12 +4,30 @@ import 'package:flutter/services.dart';
 
 import 'speech_service.dart';
 
+enum NativeInstallStatus {
+  launched,
+  permissionRequired,
+  unsupported,
+  error,
+}
+
+class NativeInstallResult {
+  final NativeInstallStatus status;
+  final String? message;
+
+  const NativeInstallResult({
+    required this.status,
+    this.message,
+  });
+}
+
 /// Platform permission & capability status returned by Android or Windows native bridges.
 class PlatformPermissionStatus {
   final bool notificationListenerEnabled;
   final bool postNotificationsGranted;
   final bool exactAlarmGranted;
   final bool batteryOptimizationIgnored;
+  final bool canInstallPackages;
   final bool windowsBridgeReady;
   final bool hotkeyRegistered;
   final bool startWithWindowsEnabled;
@@ -19,6 +37,7 @@ class PlatformPermissionStatus {
     this.postNotificationsGranted = true,
     this.exactAlarmGranted = true,
     this.batteryOptimizationIgnored = false,
+    this.canInstallPackages = true,
     this.windowsBridgeReady = false,
     this.hotkeyRegistered = false,
     this.startWithWindowsEnabled = false,
@@ -31,6 +50,7 @@ class PlatformPermissionStatus {
       postNotificationsGranted: map['postNotificationsGranted'] != false,
       exactAlarmGranted: map['exactAlarmGranted'] != false,
       batteryOptimizationIgnored: map['batteryOptimizationIgnored'] == true,
+      canInstallPackages: map['canInstallPackages'] != false,
       windowsBridgeReady: map['windowsBridgeReady'] == true,
       hotkeyRegistered: map['hotkeyRegistered'] == true,
       startWithWindowsEnabled: map['startWithWindowsEnabled'] == true,
@@ -350,6 +370,67 @@ class NativePlatformBridge {
       }
     } catch (_) {}
     return false;
+  }
+
+  /// Launches the native OS installer for an already-downloaded update package:
+  /// - Android: opens system PackageInstaller via UpdateFileProvider (`content://`)
+  ///   or redirects to "Allow Unknown Apps" settings (`permissionRequired`).
+  /// - Windows x64: starts Inno Setup `.exe` (`/SILENT /CLOSEAPPLICATIONS`) and exits app.
+  Future<NativeInstallResult> installUpdatePackage(
+    String filePath, {
+    bool exitAppOnWindows = true,
+  }) async {
+    if (!isAndroid && !isWindows) {
+      return const NativeInstallResult(
+        status: NativeInstallStatus.unsupported,
+        message: 'In-app installer is supported on Android and Windows x64',
+      );
+    }
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'installUpdate',
+        {
+          'filePath': filePath,
+          'exitApp': exitAppOnWindows,
+        },
+      );
+      final statusStr = (res?['status'] as String? ?? '').trim();
+      final msg = res?['message'] as String?;
+      if (statusStr == 'launched') {
+        return NativeInstallResult(
+          status: NativeInstallStatus.launched,
+          message: msg,
+        );
+      }
+      if (statusStr == 'permission_required') {
+        return NativeInstallResult(
+          status: NativeInstallStatus.permissionRequired,
+          message: msg,
+        );
+      }
+      return NativeInstallResult(
+        status: NativeInstallStatus.error,
+        message: msg ?? 'Installer returned status: $statusStr',
+      );
+    } catch (e) {
+      return NativeInstallResult(
+        status: NativeInstallStatus.error,
+        message: '$e',
+      );
+    }
+  }
+
+  /// Opens Android "Install Unknown Apps" settings for Help to Watch.
+  Future<bool> openInstallPermissionSettings() async {
+    if (!isAndroid) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'openInstallPermissionSettings',
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Clears native notification dedupe cache on Android so re-tested messages are captured cleanly.

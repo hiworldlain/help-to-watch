@@ -4,6 +4,7 @@ import '../../core/app_info.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/app_settings.dart';
 import '../../services/app_controller.dart';
+import '../../services/app_updater_service.dart';
 
 /// Settings screen for Bilingual Language switching (EN / 简体中文), Theme,
 /// GitHub Update Sync (`main` & Releases), Hybrid AI LLM API configuration,
@@ -251,6 +252,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ],
                         ],
+                        if (c.updateProgress.stage != InAppUpdateStage.idle) ...[
+                          const SizedBox(height: 10),
+                          _buildInAppUpdateProgressBox(context, c, s),
+                        ],
                       ],
                     ),
                   ),
@@ -267,7 +272,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     runSpacing: 8,
                     children: [
                       FilledButton.icon(
-                        onPressed: c.isCheckingUpdate
+                        onPressed: (c.isCheckingUpdate || c.isUpdatingInApp)
                             ? null
                             : () => c.checkForUpdates(),
                         icon: c.isCheckingUpdate
@@ -283,7 +288,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               : s.checkUpdateNow,
                         ),
                       ),
-                      if (upd?.hasAnyUpdate ?? false)
+                      if (upd?.canInstallInApp ?? false) ...[
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF10B981),
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: c.isUpdatingInApp
+                              ? null
+                              : () => c.startInAppUpdate(),
+                          icon: c.isUpdatingInApp
+                              ? const SizedBox(
+                                  width: 15,
+                                  height: 15,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.system_update_alt_rounded,
+                                  size: 17,
+                                ),
+                          label: Text(
+                            c.updateProgress.stage == InAppUpdateStage.failed
+                                ? s.retryInstallUpdate
+                                : s.installInAppNow,
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => c.openUpdateDownload(),
+                          icon: const Icon(Icons.download_rounded, size: 16),
+                          label: Text(s.browserDownload),
+                        ),
+                      ] else if (upd?.hasAnyUpdate ?? false)
                         FilledButton.tonalIcon(
                           onPressed: () => c.openUpdateDownload(),
                           icon: const Icon(Icons.download_rounded, size: 17),
@@ -917,6 +955,112 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInAppUpdateProgressBox(
+    BuildContext context,
+    AppController c,
+    S s,
+  ) {
+    final prog = c.updateProgress;
+    final stage = prog.stage;
+
+    String statusText;
+    Color accentColor = const Color(0xFF6366F1);
+    IconData icon = Icons.downloading_rounded;
+
+    switch (stage) {
+      case InAppUpdateStage.downloading:
+        final pctStr = prog.fraction != null ? ' ${prog.percent}%' : '';
+        final bytesStr = prog.formattedBytes.isNotEmpty
+            ? ' (${prog.formattedBytes})'
+            : '';
+        statusText = '${s.downloadingUpdate}$pctStr$bytesStr';
+        accentColor = const Color(0xFF6366F1);
+        icon = Icons.downloading_rounded;
+      case InAppUpdateStage.verifying:
+        statusText = s.verifyingUpdate;
+        accentColor = const Color(0xFF0EA5E9);
+        icon = Icons.verified_user_rounded;
+      case InAppUpdateStage.installing:
+        statusText = s.launchingInstaller;
+        accentColor = const Color(0xFF10B981);
+        icon = Icons.install_mobile_rounded;
+      case InAppUpdateStage.permissionRequired:
+        statusText = s.installPermissionRequiredHint;
+        accentColor = const Color(0xFFF59E0B);
+        icon = Icons.security_update_warning_rounded;
+      case InAppUpdateStage.completed:
+        statusText = s.installerLaunchedHint;
+        accentColor = const Color(0xFF10B981);
+        icon = Icons.check_circle_rounded;
+      case InAppUpdateStage.failed:
+        statusText = prog.errorMessage ?? 'Update installation failed';
+        accentColor = const Color(0xFFF43F5E);
+        icon = Icons.error_outline_rounded;
+      case InAppUpdateStage.idle:
+        return const SizedBox.shrink();
+    }
+
+    return Container(
+      key: const Key('in_app_update_progress_box'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: accentColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accentColor.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 17, color: accentColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  statusText,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: accentColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (prog.isBusy) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: stage == InAppUpdateStage.downloading
+                    ? prog.fraction
+                    : null,
+                minHeight: 6,
+                color: accentColor,
+              ),
+            ),
+          ],
+          if (stage == InAppUpdateStage.permissionRequired) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => c.openInstallPermissionSettings(),
+                  icon: const Icon(Icons.settings_rounded, size: 15),
+                  label: Text(s.grantInstallPermission),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

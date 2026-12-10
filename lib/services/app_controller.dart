@@ -12,6 +12,7 @@ import '../models/email_account.dart';
 import '../models/message_source.dart';
 import '../models/reminder_task.dart';
 import 'analyzer_service.dart';
+import 'app_updater_service.dart';
 import 'database_service.dart';
 import 'imap_email_service.dart';
 import 'lan_sync_service.dart';
@@ -31,6 +32,7 @@ class AppController extends ChangeNotifier {
   final NativePlatformBridge nativeBridge;
   final WindowsToastReader windowsToastReader;
   final UpdateService updateService;
+  final AppUpdaterService appUpdater;
   final SpeechService speechService;
   final Uuid _uuid = const Uuid();
 
@@ -43,6 +45,7 @@ class AppController extends ChangeNotifier {
   List<String> _localLanIps = [];
 
   UpdateCheckResult? _latestUpdate;
+  InAppUpdateProgress _updateProgress = const InAppUpdateProgress();
   bool _isCheckingUpdate = false;
   bool _updateBannerDismissed = false;
 
@@ -69,6 +72,7 @@ class AppController extends ChangeNotifier {
     NativePlatformBridge? nativeBridge,
     WindowsToastReader? windowsToastReader,
     UpdateService? updateService,
+    AppUpdaterService? appUpdater,
     SpeechService? speechService,
   })  : db = db ?? DatabaseService(),
         analyzer = analyzer ?? AnalyzerService(),
@@ -77,6 +81,7 @@ class AppController extends ChangeNotifier {
         nativeBridge = nativeBridge ?? NativePlatformBridge(),
         windowsToastReader = windowsToastReader ?? WindowsToastReader(),
         updateService = updateService ?? UpdateService(),
+        appUpdater = appUpdater ?? AppUpdaterService(),
         speechService = speechService ?? SpeechService();
 
   // -------------------- Public Getters --------------------
@@ -90,7 +95,9 @@ class AppController extends ChangeNotifier {
   TtsDiagnostics get ttsDiagnostics => _ttsDiagnostics;
   List<String> get localLanIps => List.unmodifiable(_localLanIps);
   UpdateCheckResult? get latestUpdate => _latestUpdate;
+  InAppUpdateProgress get updateProgress => _updateProgress;
   bool get isCheckingUpdate => _isCheckingUpdate;
+  bool get isUpdatingInApp => _updateProgress.isBusy;
   bool get showUpdateBanner =>
       !_updateBannerDismissed && (_latestUpdate?.hasAnyUpdate ?? false);
   ReminderTask? get activeCallTask => _activeCallTask;
@@ -233,6 +240,11 @@ class AppController extends ChangeNotifier {
         channel: _settings.updateChannel,
       );
       _latestUpdate = result;
+      if (!_updateProgress.isBusy &&
+          _updateProgress.targetTag != null &&
+          _updateProgress.targetTag != result.latestReleaseTag) {
+        _updateProgress = const InAppUpdateProgress();
+      }
       if (result.hasAnyUpdate) {
         _updateBannerDismissed = false;
       }
@@ -246,6 +258,78 @@ class AppController extends ChangeNotifier {
   void dismissUpdateBanner() {
     _updateBannerDismissed = true;
     notifyListeners();
+  }
+
+  /// Downloads, verifies (header + SHA-256), and launches the native in-app installer
+  /// for the latest Release / Pre-release package (`.apk` on Android, `-setup.exe` on Windows).
+  Future<NativeInstallStatus> startInAppUpdate() async {
+    final upd = _latestUpdate;
+    if (upd == null || !upd.canInstallInApp || upd.directDownloadUrl == null) {
+      await openUpdateDownload();
+      return NativeInstallStatus.unsupported;
+    }
+    if (_updateProgress.isBusy) {
+      return NativeInstallStatus.launched;
+    }
+
+    final url = upd.directDownloadUrl!;
+    final fileName = (upd.directDownloadFileName ?? '').trim().isNotEmpty
+        ? upd.directDownloadFileName!.trim()
+        : Uri.parse(url).pathSegments.last;
+
+    try {
+      final pkgFile = await appUpdater.downloadAndVerifyPackage(
+        downloadUrl: url,
+        fileName: fileName,
+        targetTag: upd.latestReleaseTag,
+        onProgress: (prog) {
+          _updateProgress = prog;
+          notifyListeners();
+        },
+      );
+
+      _updateProgress = _updateProgress.copyWith(
+        stage: InAppUpdateStage.installing,
+        filePath: pkgFile.path,
+        clearError: true,
+      );
+      notifyListeners();
+
+      final installRes = await nativeBridge.installUpdatePackage(pkgFile.path);
+      if (installRes.status == NativeInstallStatus.launched) {
+        _updateProgress = _updateProgress.copyWith(
+          stage: InAppUpdateStage.completed,
+          filePath: pkgFile.path,
+          clearError: true,
+        );
+      } else if (installRes.status == NativeInstallStatus.permissionRequired) {
+        _updateProgress = _updateProgress.copyWith(
+          stage: InAppUpdateStage.permissionRequired,
+          filePath: pkgFile.path,
+          clearError: true,
+        );
+      } else {
+        _updateProgress = _updateProgress.copyWith(
+          stage: InAppUpdateStage.failed,
+          filePath: pkgFile.path,
+          errorMessage: installRes.message ?? 'Installer launch failed',
+        );
+      }
+      notifyListeners();
+      return installRes.status;
+    } catch (e) {
+      _updateProgress = _updateProgress.copyWith(
+        stage: InAppUpdateStage.failed,
+        targetTag: upd.latestReleaseTag,
+        errorMessage: '$e',
+      );
+      notifyListeners();
+      return NativeInstallStatus.error;
+    }
+  }
+
+  Future<bool> openInstallPermissionSettings() async {
+    return nativeBridge.openInstallPermissionSettings();
   }
 
   Future<bool> openUpdateDownload() async {
@@ -1031,6 +1115,9 @@ class AppController extends ChangeNotifier {
     _settings = next;
     if (updateChannelChanged) {
       _latestUpdate = null;
+      if (!_updateProgress.isBusy) {
+        _updateProgress = const InAppUpdateProgress();
+      }
     }
     db.saveSettings(_settings);
     notifyListeners();

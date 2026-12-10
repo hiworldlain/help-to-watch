@@ -481,6 +481,51 @@ void WindowsBridge::HandleMethodCall(
     return;
   }
 
+  if (method == "installUpdate" && args != nullptr) {
+    std::string path_utf8 = GetStringArg(*args, "filePath", "");
+    bool exit_app = GetBoolArg(*args, "exitApp", true);
+    std::wstring path_wide = Utf8ToWide(path_utf8);
+
+    DWORD attrs = path_wide.empty()
+                      ? INVALID_FILE_ATTRIBUTES
+                      : ::GetFileAttributesW(path_wide.c_str());
+    bool is_exe =
+        path_wide.size() > 4 &&
+        _wcsicmp(path_wide.c_str() + (path_wide.size() - 4), L".exe") == 0;
+
+    flutter::EncodableMap res;
+    if (attrs == INVALID_FILE_ATTRIBUTES ||
+        (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0 || !is_exe) {
+      res[flutter::EncodableValue("status")] =
+          flutter::EncodableValue("error");
+      res[flutter::EncodableValue("message")] =
+          flutter::EncodableValue("Windows installer .exe not found or invalid");
+      result->Success(flutter::EncodableValue(res));
+      return;
+    }
+
+    HINSTANCE exec_res = ::ShellExecuteW(
+        hwnd_, L"open", path_wide.c_str(),
+        L"/SILENT /CLOSEAPPLICATIONS", nullptr, SW_SHOWNORMAL);
+    bool launched = reinterpret_cast<INT_PTR>(exec_res) > 32;
+    if (launched) {
+      res[flutter::EncodableValue("status")] =
+          flutter::EncodableValue("launched");
+      result->Success(flutter::EncodableValue(res));
+      if (exit_app && ::IsWindow(hwnd_)) {
+        allow_real_close_ = true;
+        ::PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+      }
+    } else {
+      res[flutter::EncodableValue("status")] =
+          flutter::EncodableValue("error");
+      res[flutter::EncodableValue("message")] =
+          flutter::EncodableValue("Failed to launch Windows setup installer");
+      result->Success(flutter::EncodableValue(res));
+    }
+    return;
+  }
+
   result->NotImplemented();
 }
 

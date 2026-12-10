@@ -90,6 +90,14 @@ class UpdateCheckResult {
 
   bool get hasAnyUpdate => hasReleaseUpdate || hasMainCommitUpdate;
 
+  /// True when a direct platform installer package (.apk on Android, .exe on Windows)
+  /// for a newer Release or Pre-release is ready for 1-click in-app installation.
+  bool get canInstallInApp {
+    if (!hasReleaseUpdate || directDownloadUrl == null) return false;
+    final lower = directDownloadUrl!.toLowerCase();
+    return lower.endsWith('.apk') || lower.endsWith('.exe');
+  }
+
   String get bestUpdateUrl =>
       directDownloadUrl ?? releasePageUrl ?? AppInfo.releasesUrl;
 
@@ -373,46 +381,73 @@ class UpdateService {
       }
     }
 
-    // 2. Fallback to REST API ONLY if rate-limit-free discovery returned empty
-    if (refs.isEmpty && atomReleases.isEmpty) {
-      try {
-        final relsUri = Uri.parse(
-          'https://api.github.com/repos/${AppInfo.repoOwner}/${AppInfo.repoName}/releases?per_page=10',
-        );
-        final resp = await _client
-            .get(relsUri, headers: apiHeaders)
-            .timeout(const Duration(seconds: 8));
-        if (resp.statusCode == 200) {
-          final list =
-              (jsonDecode(utf8.decode(resp.bodyBytes)) as List?)
-                  ?.cast<Map<String, dynamic>>() ??
-              const [];
-          for (final item in list) {
-            if (item['draft'] == true) continue;
-            final tag = (item['tag_name'] as String? ?? '').trim();
-            if (tag.isEmpty) continue;
-            if (bestReleaseTag == null ||
-                compareVersions(tag, bestReleaseTag) > 0) {
-              bestReleaseTag = tag;
-              bestReleaseName = item['name'] as String?;
-              bestReleaseNotes = item['body'] as String?;
-              bestReleasePageUrl = item['html_url'] as String?;
-              bestReleaseIsPre = item['prerelease'] == true;
-              final assets =
-                  (item['assets'] as List?)?.cast<Map<String, dynamic>>() ??
-                  const [];
-              final picked = pickAssetForPlatform(assets, platform);
-              bestReleaseDirectUrl = picked?['browser_download_url'] as String?;
-              bestReleaseFileName = picked?['name'] as String?;
+    // Also inspect git tags from info/refs so newly published Pre-releases are discovered
+    // instantaneously even before GitHub's Atom feed CDN refreshes!
+    for (final tag in refs.tags.keys) {
+      if (!RegExp(r'^[vV]?\d+\.\d+\.\d+(?:-[\w.]+)?$').hasMatch(tag)) continue;
+      if (bestReleaseTag == null || compareVersions(tag, bestReleaseTag) > 0) {
+        bestReleaseTag = tag;
+        bestReleaseName = 'Help to Watch $tag';
+        bestReleasePageUrl = '${AppInfo.repoUrl}/releases/tag/$tag';
+        bestReleaseIsPre = tag.contains('-');
+        final built = buildDirectReleaseAsset(tag, platform);
+        bestReleaseDirectUrl = built.$1;
+        bestReleaseFileName = built.$2;
+      }
+    }
+
+    // 2. Best-effort REST API enrichment / fallback (403 rate limits are silently ignored when web data exists)
+    try {
+      final relsUri = Uri.parse(
+        'https://api.github.com/repos/${AppInfo.repoOwner}/${AppInfo.repoName}/releases?per_page=10',
+      );
+      final resp = await _client
+          .get(relsUri, headers: apiHeaders)
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode == 200) {
+        final list =
+            (jsonDecode(utf8.decode(resp.bodyBytes)) as List?)
+                ?.cast<Map<String, dynamic>>() ??
+            const [];
+        for (final item in list) {
+          if (item['draft'] == true) continue;
+          final tag = (item['tag_name'] as String? ?? '').trim();
+          if (tag.isEmpty) continue;
+          final cmp = bestReleaseTag == null
+              ? 1
+              : compareVersions(tag, bestReleaseTag);
+          if (cmp >= 0) {
+            bestReleaseTag = tag;
+            bestReleaseName = item['name'] as String? ?? bestReleaseName;
+            bestReleaseNotes = item['body'] as String? ?? bestReleaseNotes;
+            bestReleasePageUrl =
+                item['html_url'] as String? ?? bestReleasePageUrl;
+            bestReleaseIsPre = item['prerelease'] == true || tag.contains('-');
+            final assets =
+                (item['assets'] as List?)?.cast<Map<String, dynamic>>() ??
+                const [];
+            final picked = pickAssetForPlatform(assets, platform);
+            if (picked != null) {
+              bestReleaseDirectUrl =
+                  picked['browser_download_url'] as String? ??
+                  bestReleaseDirectUrl;
+              bestReleaseFileName =
+                  picked['name'] as String? ?? bestReleaseFileName;
+            } else if (cmp > 0) {
+              final built = buildDirectReleaseAsset(tag, platform);
+              bestReleaseDirectUrl = built.$1;
+              bestReleaseFileName = built.$2;
             }
           }
-        } else {
-          errorMsg = _friendlyHttpError(resp.statusCode);
         }
-      } catch (e) {
-        errorMsg = '$e';
+      } else if (refs.isEmpty && atomReleases.isEmpty) {
+        errorMsg = _friendlyHttpError(resp.statusCode);
       }
+    } catch (e) {
+      if (refs.isEmpty && atomReleases.isEmpty) errorMsg = '$e';
+    }
 
+    if (refs.isEmpty) {
       try {
         final brUri = Uri.parse(
           'https://api.github.com/repos/${AppInfo.repoOwner}/${AppInfo.repoName}/branches?per_page=30',
@@ -439,14 +474,17 @@ class UpdateService {
           }
         }
       } catch (e) {
-        errorMsg ??= '$e';
+        if (atomReleases.isEmpty) errorMsg ??= '$e';
       }
     }
 
-    // 3. Determine whether the newest `release/v*` branch is ahead of the newest Release
+    // 3. Determine whether an unpublished `release/v*` branch has a strictly higher X.Y.Z core
+    // version than the newest published Release/Pre-release (e.g., before its first pre-release builds).
+    // When `v1.3.0-beta.N` is published for `release/v1.3.0`, compareCoreVersions == 0 so we
+    // use the published Pre-release and its direct .apk / -setup.exe installer asset!
     final branchBeatsRelease = bestBranchVersion != null &&
         (bestReleaseTag == null ||
-            compareVersions(bestBranchVersion, bestReleaseTag) > 0);
+            compareCoreVersions(bestBranchVersion, bestReleaseTag) > 0);
 
     String trackedRef = AppInfo.defaultBranch;
     String? latestTag = bestReleaseTag;
@@ -456,30 +494,16 @@ class UpdateService {
     String? directFile = bestReleaseFileName;
     bool isBetaBuild = bestReleaseIsPre;
 
-    if (branchBeatsRelease && bestBranchName != null) {
-      trackedRef = bestBranchName;
-      latestTag = 'v$bestBranchVersion';
-      releaseName = 'Beta Test Build ($bestBranchName)';
-      releasePageUrl =
-          '${AppInfo.repoUrl}/actions?query=branch%3A${Uri.encodeComponent(bestBranchName)}';
-      directUrl = null;
-      directFile = null;
-      isBetaBuild = true;
-
-      // Primary rate-limit-free commit details via Atom feed
-      final commitAtom = await _fetchLatestCommitAtom(
-        bestBranchName,
-        webHeaders,
-      );
+    Future<void> populateBranchCommitDetails(String branch) async {
+      final commitAtom = await _fetchLatestCommitAtom(branch, webHeaders);
       if (commitAtom != null) {
         bestBranchSha ??= commitAtom.sha;
         bestBranchMessage = commitAtom.message;
         bestBranchDate = commitAtom.date;
       } else {
-        // Fallback commit info via REST API (silent on 403)
         try {
           final commitUri = Uri.parse(
-            'https://api.github.com/repos/${AppInfo.repoOwner}/${AppInfo.repoName}/commits/${Uri.encodeComponent(bestBranchName)}',
+            'https://api.github.com/repos/${AppInfo.repoOwner}/${AppInfo.repoName}/commits/${Uri.encodeComponent(branch)}',
           );
           final cResp = await _client
               .get(commitUri, headers: apiHeaders)
@@ -497,6 +521,19 @@ class UpdateService {
           }
         } catch (_) {}
       }
+    }
+
+    if (branchBeatsRelease && bestBranchName != null) {
+      trackedRef = bestBranchName;
+      latestTag = 'v$bestBranchVersion';
+      releaseName = 'Beta Test Build ($bestBranchName)';
+      releasePageUrl =
+          '${AppInfo.repoUrl}/actions?query=branch%3A${Uri.encodeComponent(bestBranchName)}';
+      directUrl = null;
+      directFile = null;
+      isBetaBuild = true;
+
+      await populateBranchCommitDetails(bestBranchName);
 
       // Best-effort CI artifact direct download link via REST API (silently skipped on HTTP 403!)
       try {
@@ -547,19 +584,26 @@ class UpdateService {
       } catch (_) {}
     } else if (bestBranchName != null &&
         bestReleaseTag != null &&
-        compareVersions(bestBranchVersion ?? '0', bestReleaseTag) == 0) {
+        compareCoreVersions(bestBranchVersion ?? '0', bestReleaseTag) == 0) {
       trackedRef = bestBranchName;
+      await populateBranchCommitDetails(bestBranchName);
+    } else if (bestReleaseTag != null && bestReleaseIsPre) {
+      trackedRef = bestReleaseTag;
+      if (refs.branches.containsKey(AppInfo.defaultBranch)) {
+        bestBranchSha ??= refs.branches[AppInfo.defaultBranch];
+      }
     } else if (refs.branches.containsKey(AppInfo.defaultBranch)) {
       bestBranchSha ??= refs.branches[AppInfo.defaultBranch];
     }
 
     final hasReleaseUpdate =
         latestTag != null && compareVersions(latestTag, currentVersion) > 0;
+    final branchSha = bestBranchSha;
     final hasCommitUpdate = currentSha.isNotEmpty &&
-        bestBranchSha != null &&
-        bestBranchSha.isNotEmpty &&
-        !bestBranchSha.startsWith(currentSha) &&
-        !currentSha.startsWith(bestBranchSha) &&
+        branchSha != null &&
+        branchSha.isNotEmpty &&
+        !branchSha.startsWith(currentSha) &&
+        !currentSha.startsWith(branchSha) &&
         (latestTag == null || compareVersions(latestTag, currentVersion) >= 0);
 
     return UpdateCheckResult(
@@ -824,25 +868,35 @@ class UpdateService {
     return null;
   }
 
-  /// Compares two semantic version strings (e.g. `v1.2.0` vs `1.1.0`).
-  /// Returns > 0 if [a] is newer than [b], < 0 if older, 0 if equal.
-  static int compareVersions(String a, String b) {
-    List<int> parse(String v) {
-      final clean = v
-          .trim()
-          .replaceFirst(RegExp(r'^[vV]'), '')
-          .split('+')
-          .first
-          .split('-')
-          .first;
-      return clean
-          .split('.')
-          .map((part) => int.tryParse(part) ?? 0)
-          .toList();
-    }
+  static List<int> _parseCoreParts(String v) {
+    final clean = v
+        .trim()
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split('+')
+        .first
+        .split('-')
+        .first;
+    return clean
+        .split('.')
+        .map((part) => int.tryParse(part) ?? 0)
+        .toList();
+  }
 
-    final pa = parse(a);
-    final pb = parse(b);
+  static String? _extractPrerelease(String v) {
+    final noBuild = v
+        .trim()
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split('+')
+        .first;
+    final dashIdx = noBuild.indexOf('-');
+    if (dashIdx < 0 || dashIdx >= noBuild.length - 1) return null;
+    return noBuild.substring(dashIdx + 1).toLowerCase();
+  }
+
+  /// Compares ONLY the `major.minor.patch` core numbers (ignoring `-beta.N` / `+build`).
+  static int compareCoreVersions(String a, String b) {
+    final pa = _parseCoreParts(a);
+    final pb = _parseCoreParts(b);
     final len = pa.length > pb.length ? pa.length : pb.length;
     for (int i = 0; i < len; i++) {
       final va = i < pa.length ? pa[i] : 0;
@@ -850,5 +904,38 @@ class UpdateService {
       if (va != vb) return va.compareTo(vb);
     }
     return 0;
+  }
+
+  /// Compares two semantic version strings following SemVer 2.0.0 rules, including
+  /// pre-release ordering (`1.2.0 < 1.3.0-beta.4 < 1.3.0-beta.12 < 1.3.0-rc.1 < 1.3.0`).
+  /// Returns > 0 if [a] is newer than [b], < 0 if older, 0 if equal.
+  static int compareVersions(String a, String b) {
+    final coreCmp = compareCoreVersions(a, b);
+    if (coreCmp != 0) return coreCmp;
+
+    final preA = _extractPrerelease(a);
+    final preB = _extractPrerelease(b);
+    if (preA == null && preB == null) return 0;
+    // Official stable release (no pre-release suffix) is newer than a pre-release of same X.Y.Z
+    if (preA == null) return 1;
+    if (preB == null) return -1;
+
+    final segsA = preA.split('.');
+    final segsB = preB.split('.');
+    final minLen = segsA.length < segsB.length ? segsA.length : segsB.length;
+    for (int i = 0; i < minLen; i++) {
+      final sa = segsA[i];
+      final sb = segsB[i];
+      if (sa == sb) continue;
+      final na = int.tryParse(sa);
+      final nb = int.tryParse(sb);
+      if (na != null && nb != null) {
+        return na.compareTo(nb);
+      }
+      if (na != null) return -1;
+      if (nb != null) return 1;
+      return sa.compareTo(sb);
+    }
+    return segsA.length.compareTo(segsB.length);
   }
 }
