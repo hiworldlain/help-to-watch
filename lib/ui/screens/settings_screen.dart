@@ -196,7 +196,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         const SizedBox(height: 4),
                         Text(
                           '${s.trackedSourceLabel}: ${st.updateChannel == UpdateChannel.beta ? s.updateChannelBeta : s.updateChannelStable}'
-                          '${upd != null ? ' (${upd.trackedRef})' : ''}',
+                          '${(upd != null && upd.error == null) ? ' (${upd.trackedRef})' : ''}',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         if (upd != null) ...[
@@ -307,7 +307,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // 2. Language & Appearance (Responsive Wrap for narrow mobile screens)
+          // 2. Language & Appearance (Responsive for narrow mobile screens)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -322,14 +322,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    alignment: WrapAlignment.spaceBetween,
-                    children: [
-                      Text(s.languageLabel),
-                      SegmentedButton<String>(
+                  if (isNarrow) ...[
+                    Text(
+                      s.languageLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
                         segments: const [
                           ButtonSegment(value: 'en', label: Text('English')),
                           ButtonSegment(value: 'zh', label: Text('简体中文')),
@@ -339,17 +340,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           st.copyWith(languageCode: set.first),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ] else
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [
+                        Text(s.languageLabel),
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(value: 'en', label: Text('English')),
+                            ButtonSegment(value: 'zh', label: Text('简体中文')),
+                          ],
+                          selected: {st.languageCode},
+                          onSelectionChanged: (set) => c.updateSettings(
+                            st.copyWith(languageCode: set.first),
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    alignment: WrapAlignment.spaceBetween,
-                    children: [
-                      Text(s.themeLabel),
-                      SegmentedButton<String>(
+                  if (isNarrow) ...[
+                    Text(
+                      s.themeLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
                         segments: [
                           ButtonSegment(value: 'dark', label: Text(s.themeDark)),
                           ButtonSegment(
@@ -361,8 +382,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onSelectionChanged: (set) =>
                             c.updateSettings(st.copyWith(themeMode: set.first)),
                       ),
-                    ],
-                  ),
+                    ),
+                  ] else
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [
+                        Text(s.themeLabel),
+                        SegmentedButton<String>(
+                          segments: [
+                            ButtonSegment(value: 'dark', label: Text(s.themeDark)),
+                            ButtonSegment(
+                                value: 'light', label: Text(s.themeLight)),
+                            ButtonSegment(
+                                value: 'system', label: Text(s.themeSystem)),
+                          ],
+                          selected: {st.themeMode},
+                          onSelectionChanged: (set) =>
+                              c.updateSettings(st.copyWith(themeMode: set.first)),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
