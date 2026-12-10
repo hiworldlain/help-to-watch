@@ -59,6 +59,7 @@ class AppController extends ChangeNotifier {
   Timer? _androidDrainTimer;
   Timer? _emailPollTimer;
   bool _initialized = false;
+  bool _inMemoryMode = false;
 
   AppController({
     DatabaseService? db,
@@ -121,6 +122,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> init({bool inMemory = false}) async {
     if (_initialized) return;
+    _inMemoryMode = inMemory;
 
     if (inMemory) {
       db.openInMemory();
@@ -227,7 +229,9 @@ class AppController extends ChangeNotifier {
     _isCheckingUpdate = true;
     if (!silent) notifyListeners();
     try {
-      final result = await updateService.checkGitHub();
+      final result = await updateService.checkGitHub(
+        channel: _settings.updateChannel,
+      );
       _latestUpdate = result;
       if (result.hasAnyUpdate) {
         _updateBannerDismissed = false;
@@ -836,8 +840,9 @@ class AppController extends ChangeNotifier {
         sender: task.sender,
         triggerAtMs: task.triggerTime!.millisecondsSinceEpoch,
         isCallStyle: task.alertMode == AlertMode.call,
-        speakAloud: _settings.enableVoiceReadout,
-        vibrate: _settings.enableVibration,
+        playRingtone: _settings.effectivePlayRingtone,
+        speakAloud: _settings.effectiveAutoSpeak,
+        vibrate: _settings.effectiveVibrate,
         languageCode: _settings.languageCode,
       );
     }
@@ -865,7 +870,7 @@ class AppController extends ChangeNotifier {
             body: task.remark.isNotEmpty ? task.remark : task.originalMessage,
             taskId: task.id,
           );
-          if (_settings.enableVoiceReadout && Platform.isWindows) {
+          if (_settings.effectiveAutoSpeak && Platform.isWindows) {
             await speakTaskAloud(marked);
           }
           notifyListeners();
@@ -892,7 +897,7 @@ class AppController extends ChangeNotifier {
       uiZh: _settings.isZh,
     );
     String? neuralWav;
-    if (_settings.enableVoiceReadout && _settings.isNeuralTtsConfigured) {
+    if (_settings.effectiveAutoSpeak && _settings.isNeuralTtsConfigured) {
       neuralWav = await speechService.synthesizeNeuralWav(
         text: script.text,
         settings: _settings,
@@ -910,8 +915,9 @@ class AppController extends ChangeNotifier {
       neuralAudioPath: neuralWav,
       sourceLabel: task.source.label(zh: _settings.isZh),
       sender: task.sender,
-      speakAloud: _settings.enableVoiceReadout,
-      vibrate: _settings.enableVibration,
+      playRingtone: _settings.effectivePlayRingtone,
+      speakAloud: _settings.effectiveAutoSpeak,
+      vibrate: _settings.effectiveVibrate,
       languageCode: _settings.languageCode,
       windowsWavPath: _windowsWavPath,
     );
@@ -1019,8 +1025,13 @@ class AppController extends ChangeNotifier {
         next.lanSyncToken != _settings.lanSyncToken;
     final pollChanged =
         next.emailPollIntervalMinutes != _settings.emailPollIntervalMinutes;
+    final updateChannelChanged =
+        next.updateChannel != _settings.updateChannel;
 
     _settings = next;
+    if (updateChannelChanged) {
+      _latestUpdate = null;
+    }
     db.saveSettings(_settings);
     notifyListeners();
 
@@ -1041,6 +1052,10 @@ class AppController extends ChangeNotifier {
 
     if (pollChanged) {
       _restartEmailPollTimer();
+    }
+
+    if (updateChannelChanged && !_inMemoryMode) {
+      unawaited(checkForUpdates());
     }
   }
 }

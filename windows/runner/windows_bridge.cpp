@@ -310,7 +310,8 @@ bool WindowsBridge::HandleWindowMessage(HWND hwnd,
 
     case kSpeechDoneMessage: {
       unsigned int finished_gen = static_cast<unsigned int>(wparam);
-      if (call_alert_active_ && finished_gen == speech_generation_) {
+      if (call_alert_active_ && call_play_ringtone_ &&
+          finished_gen == speech_generation_) {
         StartRingtone(current_ringtone_wav_);
       }
       *result = 0;
@@ -402,21 +403,25 @@ void WindowsBridge::HandleMethodCall(
     std::wstring title = Utf8ToWide(GetStringArg(*args, "title", "Help to Watch"));
     std::wstring body = Utf8ToWide(GetStringArg(*args, "body", ""));
     std::wstring wav_path = Utf8ToWide(GetStringArg(*args, "wavPath", ""));
+    bool play_ringtone = GetBoolArg(*args, "playRingtone", true);
     std::wstring speak_text = Utf8ToWide(GetStringArg(*args, "speakText", ""));
     std::wstring speak_lang = Utf8ToWide(GetStringArg(*args, "speakLang", "en"));
     std::wstring neural_wav =
         Utf8ToWide(GetStringArg(*args, "neuralAudioPath", ""));
 
     call_alert_active_ = true;
+    call_play_ringtone_ = play_ringtone;
     current_ringtone_wav_ = wav_path;
     RestoreAndFocusWindow(true);
     ShowTrayBalloon(title, body);
 
     if (!speak_text.empty() || !neural_wav.empty()) {
-      // Speak clearly first (no ringtone clash), then automatically start looping ringtone
-      SpeakOrPlayAsync(speak_text, speak_lang, neural_wav, true);
-    } else {
+      // Speak clearly first (no ringtone clash), then resume ringtone only if playRingtone is enabled
+      SpeakOrPlayAsync(speak_text, speak_lang, neural_wav, play_ringtone);
+    } else if (play_ringtone) {
       StartRingtone(wav_path);
+    } else {
+      StopRingtone();
     }
     result->Success(flutter::EncodableValue(true));
     return;
@@ -424,6 +429,7 @@ void WindowsBridge::HandleMethodCall(
 
   if (method == "stopCallAlert") {
     call_alert_active_ = false;
+    call_play_ringtone_ = false;
     speech_generation_++;
     CancelActiveSpeech();
     StopRingtone();
@@ -447,7 +453,8 @@ void WindowsBridge::HandleMethodCall(
     std::wstring audio_wav =
         Utf8ToWide(GetStringArg(*args, "audioFilePath", ""));
     if (!text.empty() || !audio_wav.empty()) {
-      SpeakOrPlayAsync(text, lang, audio_wav, call_alert_active_);
+      SpeakOrPlayAsync(text, lang, audio_wav,
+                       call_alert_active_ && call_play_ringtone_);
     }
     result->Success(flutter::EncodableValue(true));
     return;
