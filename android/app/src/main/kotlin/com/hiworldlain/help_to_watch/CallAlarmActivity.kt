@@ -19,6 +19,7 @@ import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -28,8 +29,9 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * Full-screen lock-screen Incoming Call style Reminder Alarm screen.
- * Plays system alarm/ringtone audio, vibrates, and reads the reminder + remark aloud via TTS.
+ * 100% solid opaque full-screen lock-screen Incoming Call style Reminder Alarm screen.
+ * Displays the exact extracted source, sender, event time, task title, remark, and original message,
+ * while playing system ringtone audio, vibrating, and reading the extracted content aloud via TTS.
  */
 class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 
@@ -40,6 +42,8 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     private var taskId: String = ""
     private var titleText: String = "Help to Watch Reminder"
     private var remarkText: String = ""
+    private var originalMessageText: String = ""
+    private var eventTimeText: String = ""
     private var sourceLabel: String = "Message"
     private var senderText: String = ""
     private var speakAloud: Boolean = true
@@ -49,7 +53,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Wake and display above lock screen
+        // Wake and display completely opaque above lock screen
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -64,6 +68,11 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
             )
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        run {
+            window.statusBarColor = Color.parseColor("#070B16")
+            window.navigationBarColor = Color.parseColor("#070B16")
+        }
 
         parsePayload(intent)
         buildUi()
@@ -89,6 +98,8 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         taskId = obj.optString("taskId", "")
         titleText = obj.optString("title", "Help to Watch Reminder")
         remarkText = obj.optString("remark", "")
+        originalMessageText = obj.optString("originalMessage", "")
+        eventTimeText = obj.optString("eventTimeText", "")
         sourceLabel = obj.optString("sourceLabel", "Message")
         senderText = obj.optString("sender", "")
         speakAloud = obj.optBoolean("speakAloud", true)
@@ -106,15 +117,19 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         val zh = languageCode == "zh"
 
         val root = LinearLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(48), dp(24), dp(36))
+            setPadding(dp(22), dp(48), dp(22), dp(34))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.parseColor("#0B1120"),
-                    Color.parseColor("#1E1B4B"),
-                    Color.parseColor("#060914")
+                    Color.parseColor("#070B16"),
+                    Color.parseColor("#111A33"),
+                    Color.parseColor("#070B16")
                 )
             )
         }
@@ -135,18 +150,39 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(8), dp(16), dp(8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#334F46E5"))
+                setColor(Color.parseColor("#1E293B"))
                 cornerRadius = dp(999).toFloat()
             }
-            val lp = LinearLayout.LayoutParams(
+            layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(18)
+                topMargin = dp(16)
             }
-            layoutParams = lp
         }
         root.addView(badgeView)
+
+        if (eventTimeText.isNotEmpty()) {
+            val timeChip = TextView(this).apply {
+                text = (if (zh) "事件时间: " else "Event Time: ") + eventTimeText
+                setTextColor(Color.parseColor("#FBBF24"))
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(6), dp(14), dp(6))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#1E293B"))
+                    cornerRadius = dp(999).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(10)
+                }
+            }
+            root.addView(timeChip)
+        }
 
         val contentScroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -154,8 +190,8 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 0,
                 1f
             ).apply {
-                topMargin = dp(24)
-                bottomMargin = dp(20)
+                topMargin = dp(20)
+                bottomMargin = dp(18)
             }
         }
         val contentBox = LinearLayout(this).apply {
@@ -166,7 +202,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         val titleView = TextView(this).apply {
             text = titleText
             setTextColor(Color.WHITE)
-            textSize = 26f
+            textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
@@ -174,24 +210,46 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 
         if (remarkText.isNotEmpty()) {
             val remarkCard = TextView(this).apply {
-                text = (if (zh) "备注：\n" else "Remark:\n") + remarkText
-                setTextColor(Color.parseColor("#F1F5F9"))
-                textSize = 16f
+                text = (if (zh) "我的备注：\n" else "Remark:\n") + remarkText
+                setTextColor(Color.parseColor("#F8FAFC"))
+                textSize = 15f
                 setPadding(dp(16), dp(14), dp(16), dp(14))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#22FFFFFF"))
-                    cornerRadius = dp(16).toFloat()
-                    setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+                    setColor(Color.parseColor("#131D35"))
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(1), Color.parseColor("#334155"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    topMargin = dp(20)
+                    topMargin = dp(18)
                 }
             }
             contentBox.addView(remarkCard)
         }
+
+        if (originalMessageText.isNotEmpty() && originalMessageText.trim() != remarkText.trim()) {
+            val originalCard = TextView(this).apply {
+                text = (if (zh) "提取的原始消息：\n" else "Original Extracted Message:\n") + originalMessageText
+                setTextColor(Color.parseColor("#CBD5E1"))
+                textSize = 14f
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#0F172A"))
+                    cornerRadius = dp(14).toFloat()
+                    setStroke(dp(1), Color.parseColor("#1E293B"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dp(12)
+                }
+            }
+            contentBox.addView(originalCard)
+        }
+
         contentScroll.addView(contentBox)
         root.addView(contentScroll)
 
@@ -203,7 +261,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(18)
+                bottomMargin = dp(16)
             }
         }
 
@@ -244,7 +302,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
             text = if (zh) "挂断关闭" else "Dismiss",
             bgColor = Color.parseColor("#EF4444")
         ) {
-            stopRinging()
+            dispatchAction("dismiss")
             finish()
         }
         val acceptBtn = makePillButton(
@@ -268,7 +326,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
             setTextColor(Color.WHITE)
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(18), dp(14), dp(18), dp(14))
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             background = GradientDrawable().apply {
                 setColor(bgColor)
                 cornerRadius = dp(999).toFloat()
@@ -283,7 +341,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun dispatchAction(action: String, minutes: Int? = null) {
         stopRinging()
-        if (taskId.isNotEmpty() && !taskId.startsWith("demo-call-")) {
+        if (taskId.isNotEmpty()) {
             val map = mutableMapOf<String, Any?>(
                 "type" to "alarm_action",
                 "action" to action,
@@ -348,10 +406,11 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         if (status == TextToSpeech.SUCCESS && speakAloud) {
             val locale = if (languageCode == "zh") Locale.SIMPLIFIED_CHINESE else Locale.US
             tts?.language = locale
+            val details = if (remarkText.isNotEmpty()) remarkText else originalMessageText
             val spoken = if (languageCode == "zh") {
-                "重要日程来电提醒，$titleText。$remarkText"
+                "重要日程来电提醒，$titleText。$details"
             } else {
-                "Important reminder call: $titleText. $remarkText"
+                "Important reminder call: $titleText. $details"
             }
             tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "htw_call_tts")
         }

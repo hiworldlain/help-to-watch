@@ -58,3 +58,12 @@ The built-in offline EN/中文 engine works with zero API keys. For complex mult
 1. Go to **Settings (`设置`)** → **Hybrid Analyzer (`混合智能分析引擎`)**.
 2. Pick **OpenAI**, **Google Gemini**, **DeepSeek**, **Local Ollama**, or any **Custom OpenAI-Compatible API**.
 3. Enter your API key (stored locally on your device only) and tap **Test AI Connection (`测试 AI 连通性`)**.
+
+---
+
+## 6. Checking for GitHub Updates (版本自动更新检查)
+
+- Help to Watch automatically checks GitHub Releases and the `main` branch on startup (configurable in **Settings → Updates**).
+- You can also tap the **Update icon** in the top bar (mobile) / side rail (Windows) or open **Settings → Updates (GitHub main Sync) → Check for Updates** anytime.
+- When a newer version is available, tap **Download Update (`立即下载更新`)** to open the direct `.apk` (Android) or `-setup.exe` (Windows x64) installer download immediately.
+

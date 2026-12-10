@@ -22,6 +22,16 @@ object NativeEventStore {
     @Volatile
     var liveSink: ((Map<String, Any?>) -> Unit)? = null
 
+    @Volatile
+    var isActivityResumed: Boolean = false
+
+    @Synchronized
+    fun clearLiveSinkIfMatches(target: ((Map<String, Any?>) -> Unit)?) {
+        if (target != null && liveSink === target) {
+            liveSink = null
+        }
+    }
+
     val defaultWatchedPackages: Set<String> = setOf(
         "com.tencent.mm",
         "com.tencent.wework",
@@ -39,7 +49,10 @@ object NativeEventStore {
         "com.microsoft.office.outlook",
         "com.tencent.androidqqmail",
         "com.netease.mail",
-        "com.android.email"
+        "com.netease.mobimail",
+        "com.android.email",
+        "com.huawei.email",
+        "com.samsung.android.email.provider"
     )
 
     @Synchronized
@@ -58,7 +71,7 @@ object NativeEventStore {
     @Synchronized
     fun dispatchOrBuffer(context: Context, event: Map<String, Any?>) {
         val sink = liveSink
-        if (sink != null) {
+        if (sink != null && isActivityResumed) {
             try {
                 sink.invoke(event)
                 return

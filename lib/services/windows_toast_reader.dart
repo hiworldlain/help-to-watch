@@ -80,16 +80,23 @@ class WindowsToastReader {
 
       db = sqlite3.open(dstPath, mode: OpenMode.readOnly);
 
+      final maxRows = db.select(
+        'SELECT COALESCE(MAX(Id), 0) AS max_id FROM Notification',
+      );
+      final currentMaxId = maxRows.isNotEmpty
+          ? ((maxRows.first['max_id'] as num?)?.toInt() ?? 0)
+          : 0;
+
       // On first poll, watermark to the current max Notification.Id so we don't replay old history
       if (!_initialized) {
-        final maxRows = db.select(
-          'SELECT COALESCE(MAX(Id), 0) AS max_id FROM Notification',
-        );
-        if (maxRows.isNotEmpty) {
-          _lastRecordId = (maxRows.first['max_id'] as num?)?.toInt() ?? 0;
-        }
+        _lastRecordId = currentMaxId;
         _initialized = true;
         return const [];
+      }
+
+      // If Windows recreated or compacted wpndatabase.db, reset watermark safely
+      if (currentMaxId < _lastRecordId) {
+        _lastRecordId = 0;
       }
 
       final rows = db.select(
@@ -121,7 +128,8 @@ class WindowsToastReader {
         final parsedTexts = parseToastXmlTexts(xml);
         if (parsedTexts.isEmpty) continue;
 
-        final joinedForDetection = '$appId ${parsedTexts.join(' ')}';
+        // Inspect full XML too so Chrome/Edge launch URLs (mail.google.com, web.whatsapp.com, facebook.com, instagram.com) match reliably
+        final joinedForDetection = '$appId $xml ${parsedTexts.join(' ')}';
         final source = MessageSource.detectFromPlatformId(joinedForDetection);
 
         // Skip unrelated Windows system toasts unless they match a monitored platform
