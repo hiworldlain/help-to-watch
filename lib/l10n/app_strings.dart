@@ -223,4 +223,19 @@ class S {
       ? '当前筛选条件隐藏了已捕获的消息，点击下方按钮显示全部。'
       : 'Captured messages are currently hidden by active filters. Tap below to show all.';
   String get regeneratePin => zh ? '随机强 PIN' : 'Random PIN';
+
+  // Voice & Neural TTS Diagnostics
+  String get speechEngineModeLabel => zh ? '语音合成引擎' : 'Speech Synthesis Engine';
+  String get speechSystemMode => zh ? '系统离线语音 (免费)' : 'System Offline TTS (Free)';
+  String get speechNeuralMode => zh ? '神经网络语音 API (OpenAI/兼容)' : 'Neural TTS API (OpenAI/Compatible)';
+  String get testVoiceNow => zh ? '测试语音播报' : 'Test Voice Readout';
+  String get openSystemVoiceSettings => zh ? '安装/配置系统语音包' : 'System Voice Pack Settings';
+  String get ttsBaseUrlLabel => zh ? '语音 API 地址 (如 https://api.openai.com/v1)' : 'TTS API Base URL (OpenAI-compatible)';
+  String get ttsApiKeyLabel => zh ? '语音 API Key（留空自动复用 OpenAI Key）' : 'TTS API Key (optional if OpenAI key set)';
+  String get ttsModelLabel => zh ? '语音模型 (如 tts-1 / gpt-4o-mini-tts)' : 'TTS Model (e.g. tts-1)';
+  String get ttsVoiceLabel => zh ? '音色 (nova / alloy / shimmer)' : 'Voice (nova / alloy / shimmer)';
+  String get voiceDiagTitle => zh ? '本机语音引擎检测' : 'Device Speech Engine Status';
+  String get missingVoiceHint => zh
+      ? '检测到本机可能缺少中文或英文离线语音包，可点击“安装/配置系统语音包”或切换到“神经网络语音 API”。'
+      : 'Chinese or English offline voice pack may be missing on this device. Tap "System Voice Pack Settings" or switch to Neural TTS API.';
 }

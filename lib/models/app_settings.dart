@@ -52,6 +52,17 @@ enum AiProvider {
   }
 }
 
+/// Voice readout synthesis engine mode.
+enum SpeechMode {
+  system, // Built-in offline OS TTS (Windows OneCore/SAPI + Android TextToSpeech on USAGE_ALARM)
+  neural; // Optional Neural TTS API (OpenAI / compatible /v1/audio/speech) with auto-fallback to system
+
+  static SpeechMode fromId(String? id) {
+    if (id?.toLowerCase() == 'neural') return SpeechMode.neural;
+    return SpeechMode.system;
+  }
+}
+
 /// Complete application configuration persisted locally.
 class AppSettings {
   final String languageCode; // 'en' or 'zh'
@@ -87,6 +98,11 @@ class AppSettings {
   final bool enableVoiceReadout;
   final bool enableVibration;
   final int defaultSnoozeMinutes;
+  final SpeechMode speechMode;
+  final String ttsApiBaseUrl;
+  final String ttsApiKey;
+  final String ttsModel;
+  final String ttsVoice;
 
   // Local Wi-Fi (LAN) Sync between Android & Windows
   final bool lanSyncServerEnabled; // Usually enabled on Windows PC
@@ -130,6 +146,11 @@ class AppSettings {
     this.enableVoiceReadout = true,
     this.enableVibration = true,
     this.defaultSnoozeMinutes = 5,
+    this.speechMode = SpeechMode.system,
+    this.ttsApiBaseUrl = 'https://api.openai.com/v1',
+    this.ttsApiKey = '',
+    this.ttsModel = 'tts-1',
+    this.ttsVoice = 'nova',
     this.lanSyncServerEnabled = false,
     this.lanSyncPort = 58721,
     this.lanSyncToken = '847291',
@@ -145,6 +166,30 @@ class AppSettings {
     if (aiProvider == AiProvider.disabled) return false;
     if (aiProvider == AiProvider.ollama) return true;
     return aiApiKey.trim().isNotEmpty;
+  }
+
+  String get effectiveTtsBaseUrl =>
+      ttsApiBaseUrl.trim().isNotEmpty ? ttsApiBaseUrl.trim() : 'https://api.openai.com/v1';
+
+  String get effectiveTtsApiKey =>
+      ttsApiKey.trim().isNotEmpty
+          ? ttsApiKey.trim()
+          : (aiProvider == AiProvider.openai ? aiApiKey.trim() : '');
+
+  String get effectiveTtsModel =>
+      ttsModel.trim().isNotEmpty ? ttsModel.trim() : 'tts-1';
+
+  String get effectiveTtsVoice =>
+      ttsVoice.trim().isNotEmpty ? ttsVoice.trim() : 'nova';
+
+  bool get isNeuralTtsConfigured {
+    if (speechMode != SpeechMode.neural) return false;
+    final base = effectiveTtsBaseUrl.toLowerCase();
+    // Local OpenAI-compatible neural TTS servers (e.g. Kokoro/ChatTTS/CosyVoice on localhost/LAN) need no key
+    if (base.contains('127.0.0.1') || base.contains('localhost') || base.contains('192.168.')) {
+      return true;
+    }
+    return effectiveTtsApiKey.isNotEmpty;
   }
 
   String get effectiveBaseUrl =>
@@ -190,6 +235,11 @@ class AppSettings {
     bool? enableVoiceReadout,
     bool? enableVibration,
     int? defaultSnoozeMinutes,
+    SpeechMode? speechMode,
+    String? ttsApiBaseUrl,
+    String? ttsApiKey,
+    String? ttsModel,
+    String? ttsVoice,
     bool? lanSyncServerEnabled,
     int? lanSyncPort,
     String? lanSyncToken,
@@ -226,6 +276,11 @@ class AppSettings {
       enableVoiceReadout: enableVoiceReadout ?? this.enableVoiceReadout,
       enableVibration: enableVibration ?? this.enableVibration,
       defaultSnoozeMinutes: defaultSnoozeMinutes ?? this.defaultSnoozeMinutes,
+      speechMode: speechMode ?? this.speechMode,
+      ttsApiBaseUrl: ttsApiBaseUrl ?? this.ttsApiBaseUrl,
+      ttsApiKey: ttsApiKey ?? this.ttsApiKey,
+      ttsModel: ttsModel ?? this.ttsModel,
+      ttsVoice: ttsVoice ?? this.ttsVoice,
       lanSyncServerEnabled: lanSyncServerEnabled ?? this.lanSyncServerEnabled,
       lanSyncPort: lanSyncPort ?? this.lanSyncPort,
       lanSyncToken: lanSyncToken ?? this.lanSyncToken,
@@ -260,6 +315,11 @@ class AppSettings {
     'enableVoiceReadout': enableVoiceReadout,
     'enableVibration': enableVibration,
     'defaultSnoozeMinutes': defaultSnoozeMinutes,
+    'speechMode': speechMode.name,
+    'ttsApiBaseUrl': ttsApiBaseUrl,
+    'ttsApiKey': ttsApiKey,
+    'ttsModel': ttsModel,
+    'ttsVoice': ttsVoice,
     'lanSyncServerEnabled': lanSyncServerEnabled,
     'lanSyncPort': lanSyncPort,
     'lanSyncToken': lanSyncToken,
@@ -312,6 +372,12 @@ class AppSettings {
         enableVibration: map['enableVibration'] as bool? ?? true,
         defaultSnoozeMinutes:
             (map['defaultSnoozeMinutes'] as num?)?.toInt() ?? 5,
+        speechMode: SpeechMode.fromId(map['speechMode'] as String?),
+        ttsApiBaseUrl:
+            map['ttsApiBaseUrl'] as String? ?? 'https://api.openai.com/v1',
+        ttsApiKey: map['ttsApiKey'] as String? ?? '',
+        ttsModel: map['ttsModel'] as String? ?? 'tts-1',
+        ttsVoice: map['ttsVoice'] as String? ?? 'nova',
         lanSyncServerEnabled: map['lanSyncServerEnabled'] as bool? ?? false,
         lanSyncPort: (map['lanSyncPort'] as num?)?.toInt() ?? 58721,
         lanSyncToken: map['lanSyncToken'] as String? ?? '847291',

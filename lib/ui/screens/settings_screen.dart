@@ -24,6 +24,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _vipCtrl;
   late final TextEditingController _boostCtrl;
   late final TextEditingController _muteCtrl;
+  late final TextEditingController _ttsBaseUrlCtrl;
+  late final TextEditingController _ttsApiKeyCtrl;
+  late final TextEditingController _ttsModelCtrl;
+  late final TextEditingController _ttsVoiceCtrl;
 
   bool _testingAi = false;
   String _aiTestMsg = '';
@@ -38,6 +42,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _vipCtrl = TextEditingController(text: st.vipContacts.join(', '));
     _boostCtrl = TextEditingController(text: st.boostKeywords.join(', '));
     _muteCtrl = TextEditingController(text: st.muteKeywords.join(', '));
+    _ttsBaseUrlCtrl = TextEditingController(text: st.ttsApiBaseUrl);
+    _ttsApiKeyCtrl = TextEditingController(text: st.ttsApiKey);
+    _ttsModelCtrl = TextEditingController(text: st.ttsModel);
+    _ttsVoiceCtrl = TextEditingController(text: st.ttsVoice);
   }
 
   @override
@@ -48,6 +56,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _vipCtrl.dispose();
     _boostCtrl.dispose();
     _muteCtrl.dispose();
+    _ttsBaseUrlCtrl.dispose();
+    _ttsApiKeyCtrl.dispose();
+    _ttsModelCtrl.dispose();
+    _ttsVoiceCtrl.dispose();
     super.dispose();
   }
 
@@ -67,6 +79,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         vipContacts: _splitCsv(_vipCtrl.text),
         boostKeywords: _splitCsv(_boostCtrl.text),
         muteKeywords: _splitCsv(_muteCtrl.text),
+        ttsApiBaseUrl: _ttsBaseUrlCtrl.text.trim(),
+        ttsApiKey: _ttsApiKeyCtrl.text.trim(),
+        ttsModel: _ttsModelCtrl.text.trim(),
+        ttsVoice: _ttsVoiceCtrl.text.trim(),
       ),
     );
     if (!mounted) return;
@@ -560,19 +576,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // 5. Call-Style Alarm & Voice Readout
+          // 5. Call-Style Alarm & Voice Readout (System TTS Diagnostics + Optional Neural TTS API)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    s.alarmSection,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                  Row(
+                    children: [
+                      const Icon(Icons.record_voice_over_rounded,
+                          color: Color(0xFF34D399)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.alarmSection,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -589,10 +614,176 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         c.updateSettings(st.copyWith(enableVibration: v)),
                   ),
                   const SizedBox(height: 8),
-                  FilledButton.tonalIcon(
-                    onPressed: () => c.triggerTestCallAlarm(),
-                    icon: const Icon(Icons.ring_volume_rounded),
-                    label: Text(s.testCallNow),
+
+                  // Device Voice Diagnostics Box
+                  Builder(
+                    builder: (context) {
+                      final diag = c.ttsDiagnostics;
+                      final missing = !diag.hasChineseVoice || !diag.hasEnglishVoice;
+                      return Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest
+                              .withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${s.voiceDiagTitle}: ${diag.engineName.isEmpty ? (zh ? '本机语音引擎' : 'System TTS') : diag.engineName}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    '中文语音: ${diag.hasChineseVoice ? 'OK' : '未检测到'}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: diag.hasChineseVoice
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFFF59E0B),
+                                    ),
+                                  ),
+                                ),
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    'English: ${diag.hasEnglishVoice ? 'OK' : 'Missing'}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: diag.hasEnglishVoice
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFFF59E0B),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (missing && st.speechMode == SpeechMode.system) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                s.missingVoiceHint,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  DropdownButtonFormField<SpeechMode>(
+                    isExpanded: true,
+                    initialValue: st.speechMode,
+                    decoration:
+                        InputDecoration(labelText: s.speechEngineModeLabel),
+                    items: [
+                      DropdownMenuItem(
+                        value: SpeechMode.system,
+                        child: Text(s.speechSystemMode),
+                      ),
+                      DropdownMenuItem(
+                        value: SpeechMode.neural,
+                        child: Text(s.speechNeuralMode),
+                      ),
+                    ],
+                    onChanged: (mode) {
+                      if (mode != null) {
+                        c.updateSettings(st.copyWith(speechMode: mode));
+                      }
+                    },
+                  ),
+
+                  if (st.speechMode == SpeechMode.neural) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _ttsBaseUrlCtrl,
+                      decoration: InputDecoration(labelText: s.ttsBaseUrlLabel),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _ttsApiKeyCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(labelText: s.ttsApiKeyLabel),
+                    ),
+                    const SizedBox(height: 10),
+                    if (isNarrow) ...[
+                      TextField(
+                        controller: _ttsModelCtrl,
+                        decoration: InputDecoration(labelText: s.ttsModelLabel),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _ttsVoiceCtrl,
+                        decoration: InputDecoration(labelText: s.ttsVoiceLabel),
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _ttsModelCtrl,
+                              decoration:
+                                  InputDecoration(labelText: s.ttsModelLabel),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _ttsVoiceCtrl,
+                              decoration:
+                                  InputDecoration(labelText: s.ttsVoiceLabel),
+                            ),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.tonal(
+                        onPressed: _saveTextFields,
+                        child: Text(s.save),
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () async {
+                          await _saveTextFields();
+                          await c.testVoiceReadout();
+                        },
+                        icon: const Icon(Icons.volume_up_rounded, size: 17),
+                        label: Text(s.testVoiceNow),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => c.triggerTestCallAlarm(),
+                        icon: const Icon(Icons.ring_volume_rounded, size: 17),
+                        label: Text(s.testCallNow),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => c.nativeBridge.openTtsSettings(),
+                        icon: const Icon(Icons.settings_voice_rounded, size: 17),
+                        label: Text(s.openSystemVoiceSettings),
+                      ),
+                    ],
                   ),
                 ],
               ),
