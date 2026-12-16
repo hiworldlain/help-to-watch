@@ -1148,7 +1148,30 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Deletes captured messages older than the retention setting (messages
+  /// linked to a reminder are kept). Runs at startup and then once a day.
+  int pruneOldMessages({DateTime? now}) {
+    final at = now ?? DateTime.now();
+    _lastMessagePrune = at;
+    final days = _settings.messageRetentionDays;
+    if (days <= 0) return 0;
+    final removed =
+        db.deleteMessagesOlderThan(at.subtract(Duration(days: days)));
+    if (removed > 0) {
+      _reloadFromDb();
+      notifyListeners();
+    }
+    return removed;
+  }
+
+  DateTime? _lastMessagePrune;
+
   Future<void> _tickReminderScheduler() async {
+    final last = _lastMessagePrune;
+    if (last == null ||
+        DateTime.now().difference(last) > const Duration(days: 1)) {
+      pruneOldMessages();
+    }
     if (_activeCallTask != null) return;
     await runReminderSchedulerTick(DateTime.now());
   }
@@ -1422,6 +1445,8 @@ class AppController extends ChangeNotifier {
         next.emailPollIntervalMinutes != _settings.emailPollIntervalMinutes;
     final updateChannelChanged =
         next.updateChannel != _settings.updateChannel;
+    final retentionChanged =
+        next.messageRetentionDays != _settings.messageRetentionDays;
 
     _settings = next;
     if (updateChannelChanged) {
@@ -1431,6 +1456,7 @@ class AppController extends ChangeNotifier {
       }
     }
     await _persistSettings(_settings);
+    if (retentionChanged) pruneOldMessages();
     notifyListeners();
 
     await _applyPlatformConfigurations();
