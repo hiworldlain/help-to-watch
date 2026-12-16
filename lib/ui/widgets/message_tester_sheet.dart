@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/message_source.dart';
 import '../../services/app_controller.dart';
+import '../theme.dart';
 
 /// Interactive modal allowing users to paste any real message (or tap EN/中文
 /// samples from WeChat, QQ, WhatsApp, Instagram, Facebook, Gmail) to test
@@ -78,7 +79,10 @@ class _MessageTesterSheetState extends State<MessageTesterSheet> {
     return AlertDialog(
       title: Row(
         children: [
-          const Icon(Icons.auto_awesome_rounded, color: Color(0xFF818CF8)),
+          Icon(
+            Icons.auto_awesome_rounded,
+            color: AppColors.of(context).accent,
+          ),
           const SizedBox(width: 8),
           Expanded(child: Text(s.testerTitle)),
         ],

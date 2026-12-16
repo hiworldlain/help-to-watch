@@ -7,6 +7,7 @@ import 'screens/remarks_screen.dart';
 import 'screens/reminders_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/sources_screen.dart';
+import 'theme.dart';
 import 'widgets/call_alarm_overlay.dart';
 import 'widgets/task_editor_dialog.dart';
 
@@ -125,14 +126,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ? '${s.updateAvailableTitle}: ${upd.latestReleaseTag}'
         : '${s.updateAvailableTitle} (main @ ${upd.shortMainSha})';
 
+    final colors = AppColors.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF4F46E5).withValues(alpha: 0.18),
+        color: AppTheme.primarySeed.withValues(alpha: 0.18),
         border: Border(
           bottom: BorderSide(
-            color: const Color(0xFF818CF8).withValues(alpha: 0.35),
+            color: colors.accent.withValues(alpha: 0.35),
           ),
         ),
       ),
@@ -145,19 +147,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.system_update_rounded,
                 size: 18,
-                color: Color(0xFF818CF8),
+                color: colors.accent,
               ),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
                   versionText,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                  ),
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -189,6 +191,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final zh = c.settings.isZh;
     final s = S(zh);
     final isWide = MediaQuery.sizeOf(context).width >= 820;
+    final colors = AppColors.of(context);
 
     final activeCall = c.activeCallTask;
 
@@ -214,14 +217,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       width: 44,
                       height: 44,
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF6366F1), Color(0xFF10B981)],
-                        ),
+                        gradient: colors.brandGradient,
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.radar_rounded,
-                        color: Colors.white,
+                        color: colors.onBrand,
                         size: 26,
                       ),
                     ),
@@ -311,14 +312,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     width: 28,
                     height: 28,
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF6366F1), Color(0xFF10B981)],
-                      ),
+                      gradient: colors.brandGradient,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.radar_rounded,
-                      color: Colors.white,
+                      color: colors.onBrand,
                       size: 16,
                     ),
                   ),
@@ -328,10 +327,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       s.appName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 16,
-                      ),
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                   ),
                 ],
