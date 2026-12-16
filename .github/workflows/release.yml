@@ -48,22 +48,33 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter test
-      - name: Generate Release Signing Keystore
+      - name: Restore Release Signing Keystore
+        # The same keystore must sign every release, or Android refuses to
+        # install the update over the existing app. See docs/ANDROID_SIGNING.md.
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          keytool -genkey -v \
-            -keystore android/app/release-keystore.jks \
-            -storetype PKCS12 \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -alias helptowatch \
-            -storepass helptowatch2026 \
-            -keypass helptowatch2026 \
-            -dname "CN=Help to Watch, OU=hiworldlain, O=HelpToWatch, L=Internet, S=Global, C=US"
-          cat << 'EOF' > android/key.properties
-          storePassword=helptowatch2026
-          keyPassword=helptowatch2026
-          keyAlias=helptowatch
-          storeFile=release-keystore.jks
-          EOF
+          missing=""
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. See docs/ANDROID_SIGNING.md."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release-keystore.jks
+          {
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "storeFile=release-keystore.jks"
+          } > android/key.properties
+          # Fail early if the passwords or alias don't match the keystore.
+          keytool -list -keystore android/app/release-keystore.jks \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" > /dev/null
       - name: Build Signed Android APK
         run: |
           flutter build apk --release \
@@ -72,6 +83,9 @@ jobs:
             --dart-define=GIT_SHA=${{ github.sha }}
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk "dist/HelpToWatch-${{ needs.prepare.outputs.tag }}-android.apk"
+      - name: Remove Signing Files
+        if: always()
+        run: rm -f android/app/release-keystore.jks android/key.properties
       - uses: actions/upload-artifact@v4
         with:
           name: release-android
