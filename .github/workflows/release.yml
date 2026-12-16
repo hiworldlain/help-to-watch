@@ -52,7 +52,7 @@ jobs:
         run: |
           flutter build apk --release \
             --build-name=${{ needs.prepare.outputs.ver }} \
-            --build-number=$((100 + GITHUB_RUN_NUMBER)) \
+            --build-number=$(( $(date +%s) / 60 )) \
             --dart-define=APP_VERSION=${{ needs.prepare.outputs.ver }} \
             --dart-define=GIT_SHA=${{ github.sha }}
           mkdir -p dist

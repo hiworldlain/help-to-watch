@@ -17,6 +17,7 @@ jobs:
     outputs:
       base_ver: ${{ steps.meta.outputs.base_ver }}
       build_num: ${{ steps.meta.outputs.build_num }}
+      android_code: ${{ steps.meta.outputs.android_code }}
       effective_ver: ${{ steps.meta.outputs.effective_ver }}
       tag: ${{ steps.meta.outputs.tag }}
       git_sha: ${{ steps.meta.outputs.git_sha }}
@@ -28,16 +29,19 @@ jobs:
         run: |
           BASE_VER=$(grep -E '^version:' pubspec.yaml | head -n 1 | sed -E 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
           BUILD_NUM=$((100 + GITHUB_RUN_NUMBER))
+          # Android versionCode = minutes since 1970. It only goes up, in both
+          # this workflow and release.yml, so an official release built after a
+          # beta can always be installed over it (run numbers differ per workflow).
+          ANDROID_CODE=$(( $(date +%s) / 60 ))
           GIT_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
           REF="${GITHUB_REF_NAME}"
           EVENT="${GITHUB_EVENT_NAME}"
 
-          if [ "$EVENT" = "push" ] && { [ "$REF" = "main" ] || [ "$REF" = "master" ]; }; then
-            IS_PRERELEASE="false"
-            SHOULD_PUBLISH="true"
-            EFFECTIVE_VER="$BASE_VER"
-            TAG="v${BASE_VER}"
-          elif [ "$EVENT" = "push" ] && [[ "$REF" =~ ^(release|beta|test)/ ]]; then
+          # Every push to main (or a release/beta/test branch) publishes a Beta
+          # pre-release. Official releases are made only by pushing a version
+          # tag (e.g. v1.3.0), handled by release.yml, so merging a PR never
+          # silently replaces the files of an existing official release.
+          if [ "$EVENT" = "push" ] && { [ "$REF" = "main" ] || [ "$REF" = "master" ] || [[ "$REF" =~ ^(release|beta|test)/ ]]; }; then
             IS_PRERELEASE="true"
             SHOULD_PUBLISH="true"
             EFFECTIVE_VER="${BASE_VER}-beta.${GITHUB_RUN_NUMBER}"
@@ -51,6 +55,7 @@ jobs:
 
           echo "base_ver=$BASE_VER" >> "$GITHUB_OUTPUT"
           echo "build_num=$BUILD_NUM" >> "$GITHUB_OUTPUT"
+          echo "android_code=$ANDROID_CODE" >> "$GITHUB_OUTPUT"
           echo "effective_ver=$EFFECTIVE_VER" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "git_sha=$GIT_SHA" >> "$GITHUB_OUTPUT"
@@ -89,7 +94,7 @@ jobs:
         run: |
           flutter build apk --release \
             --build-name=${{ needs.prepare.outputs.base_ver }} \
-            --build-number=${{ needs.prepare.outputs.build_num }} \
+            --build-number=${{ needs.prepare.outputs.android_code }} \
             --dart-define=APP_VERSION=${{ needs.prepare.outputs.effective_ver }} \
             --dart-define=GIT_SHA=${{ needs.prepare.outputs.git_sha }}
           mkdir -p dist
