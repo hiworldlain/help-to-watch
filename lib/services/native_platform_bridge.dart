@@ -297,11 +297,30 @@ class NativePlatformBridge {
   }
 
   /// Fires a standard system notification (tray balloon on Windows / notification on Android).
+  /// Titles of notices this app showed recently, so the Windows notification
+  /// watcher doesn't read the app's own pop-ups back in as new messages.
+  final Map<String, DateTime> _recentOwnNoticeTitles = {};
+
+  /// Windows cuts tray pop-up titles to 63 characters.
+  static String _noticeKey(String title) {
+    final t = title.trim();
+    return t.length > 63 ? t.substring(0, 63) : t;
+  }
+
+  /// Whether a notification titled [title] is one this app showed itself.
+  bool isOwnNotice(String title) {
+    final cutoff = DateTime.now().subtract(const Duration(hours: 1));
+    _recentOwnNoticeTitles.removeWhere((_, at) => at.isBefore(cutoff));
+    final key = _noticeKey(title);
+    return key.isNotEmpty && _recentOwnNoticeTitles.containsKey(key);
+  }
+
   Future<void> showStandardNotice({
     required String title,
     required String body,
     String? taskId,
   }) async {
+    _recentOwnNoticeTitles[_noticeKey(title)] = DateTime.now();
     try {
       if (isAndroid || isWindows) {
         await _channel.invokeMethod('showNotice', {

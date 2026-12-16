@@ -169,6 +169,19 @@ class DatabaseService {
     return rows.isNotEmpty;
   }
 
+  /// Whether a message with [dedupeHash] was received within [window] of [at].
+  bool hasRecentMessageHash(String dedupeHash, DateTime at, Duration window) {
+    final rows = _database.select(
+      'SELECT 1 FROM captured_messages WHERE dedupe_hash = ? AND received_at BETWEEN ? AND ? LIMIT 1',
+      [
+        dedupeHash,
+        at.subtract(window).millisecondsSinceEpoch,
+        at.add(window).millisecondsSinceEpoch,
+      ],
+    );
+    return rows.isNotEmpty;
+  }
+
   void upsertMessage(CapturedMessage msg) {
     final m = msg.toMap();
     _database.execute(

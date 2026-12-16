@@ -218,10 +218,18 @@ class AppController extends ChangeNotifier {
       );
 
       if (Platform.isWindows) {
-        // Watermark Windows Notification DB immediately, then poll every 4 seconds
-        await windowsToastReader.pollNewNotifications(
-          enabledSources: _settings.enabledSources,
-        );
+        // Pick up from the last notification read before the app closed, so
+        // messages that arrived meanwhile aren't skipped. The first launch
+        // just marks where Windows' notification list currently ends.
+        final savedToastId = int.tryParse(db.getKv(_toastWatermarkKey) ?? '');
+        if (savedToastId != null) {
+          windowsToastReader.resumeFrom(savedToastId);
+        } else {
+          await windowsToastReader.pollNewNotifications(
+            enabledSources: _settings.enabledSources,
+          );
+          _saveToastWatermark();
+        }
         _windowsWatcherTimer = Timer.periodic(
           const Duration(seconds: 4),
           (_) => _tickWindowsWatchers(),
@@ -229,6 +237,12 @@ class AppController extends ChangeNotifier {
       }
 
       _restartEmailPollTimer();
+      // Check mail soon after launch instead of waiting a full interval.
+      Future<void>.delayed(const Duration(seconds: 5), () {
+        if (_initialized && _emailAccounts.any((a) => a.enabled)) {
+          unawaited(pollAllEmailsNow());
+        }
+      });
 
       // Silently check GitHub Releases & main branch on startup if enabled
       if (_settings.autoCheckUpdates) {
@@ -699,6 +713,16 @@ class AppController extends ChangeNotifier {
 
   // -------------------- Windows Background Watchers --------------------
 
+  static const String _toastWatermarkKey = 'windows_toast_last_record_id';
+  int _savedToastWatermark = -1;
+
+  void _saveToastWatermark() {
+    final id = windowsToastReader.lastRecordId;
+    if (id == _savedToastWatermark) return;
+    _savedToastWatermark = id;
+    db.setKv(_toastWatermarkKey, '$id');
+  }
+
   Future<void> _tickWindowsWatchers() async {
     if (!Platform.isWindows) return;
 
@@ -706,6 +730,7 @@ class AppController extends ChangeNotifier {
     if (_settings.watchWindowsNotifications) {
       final toasts = await windowsToastReader.pollNewNotifications(
         enabledSources: _settings.enabledSources,
+        isOwnNotice: nativeBridge.isOwnNotice,
       );
       for (final toast in toasts) {
         await ingestRawMessage(
@@ -718,6 +743,7 @@ class AppController extends ChangeNotifier {
           originDevice: 'windows_toast',
         );
       }
+      _saveToastWatermark();
     }
 
     // 2. Safe read-only Win32 desktop chat window unread title monitor (WeChat PC / QQ PC)
@@ -804,8 +830,14 @@ class AppController extends ChangeNotifier {
             );
             if (saved != null) imported++;
           }
-          final updated = acc.copyWith(
-            lastSeenUid: maxUid,
+          // Re-read the account: it may have been edited while syncing.
+          final current = _currentEmailAccount(acc.id);
+          if (current == null) continue; // deleted during sync
+          final updated = current.copyWith(
+            lastSeenUid: current.imapHost == acc.imapHost &&
+                    current.email == acc.email
+                ? maxUid
+                : current.lastSeenUid,
             lastCheckedAt: DateTime.now(),
             lastStatus: _settings.isZh
                 ? '同步成功（新增 $imported 封）'
@@ -813,7 +845,9 @@ class AppController extends ChangeNotifier {
           );
           await _persistEmailAccount(updated);
         } catch (e) {
-          final updated = acc.copyWith(
+          final current = _currentEmailAccount(acc.id);
+          if (current == null) continue;
+          final updated = current.copyWith(
             lastCheckedAt: DateTime.now(),
             lastStatus: _settings.isZh ? '同步出错：$e' : 'Error: $e',
           );
@@ -825,6 +859,13 @@ class AppController extends ChangeNotifier {
       _isSyncingEmails = false;
       notifyListeners();
     }
+  }
+
+  EmailAccount? _currentEmailAccount(String id) {
+    for (final a in _loadEmailAccounts()) {
+      if (a.id == id) return a;
+    }
+    return null;
   }
 
   Future<void> saveEmailAccount(EmailAccount account) async {
@@ -868,7 +909,8 @@ class AppController extends ChangeNotifier {
       receivedAt: ts,
     );
 
-    if (!skipDedupe && db.hasMessageHash(dedupeHash)) {
+    if (!skipDedupe &&
+        db.hasRecentMessageHash(dedupeHash, ts, AnalyzerService.dedupeWindow)) {
       return null;
     }
 
@@ -888,6 +930,11 @@ class AppController extends ChangeNotifier {
       final now = DateTime.now();
       final taskId = _uuid.v4();
       linkedTaskId = taskId;
+      // A message about something that is already over (an old email, a
+      // notification read late) is saved as a reminder but doesn't ring or
+      // show up as "missed".
+      final alreadyOver = analysis.triggerTime != null &&
+          now.difference(analysis.triggerTime!) > missedAlarmGrace;
 
       final task = ReminderTask(
         id: taskId,
@@ -905,7 +952,7 @@ class AppController extends ChangeNotifier {
         importanceScore: analysis.importanceScore,
         category: analysis.category,
         status: TaskStatus.pending,
-        alarmTriggered: false,
+        alarmTriggered: alreadyOver,
         createdAt: now,
         updatedAt: now,
       );
