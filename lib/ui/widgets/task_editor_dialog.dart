@@ -49,7 +49,9 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
     _remarkCtrl = TextEditingController(text: e?.remark ?? '');
     _senderCtrl = TextEditingController(text: e?.sender ?? '');
     _source = e?.source ?? MessageSource.manual;
-    _alertMode = e?.alertMode ?? AlertMode.call;
+    // Two choices only: Call or Notification. Old "silent" reminders open as Notification.
+    final mode = e?.alertMode ?? AlertMode.call;
+    _alertMode = mode == AlertMode.silent ? AlertMode.notice : mode;
     _category = e?.category ?? TaskCategory.general;
     _triggerTime = e?.triggerTime ??
         e?.eventTime ??
@@ -173,12 +175,6 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                     avatar: const Icon(Icons.notifications_rounded, size: 16),
                     label: Text(s.alertNotice),
                     onSelected: (_) => setState(() => _alertMode = AlertMode.notice),
-                  ),
-                  ChoiceChip(
-                    selected: _alertMode == AlertMode.silent,
-                    avatar: const Icon(Icons.note_rounded, size: 16),
-                    label: Text(s.alertSilent),
-                    onSelected: (_) => setState(() => _alertMode = AlertMode.silent),
                   ),
                 ],
               ),

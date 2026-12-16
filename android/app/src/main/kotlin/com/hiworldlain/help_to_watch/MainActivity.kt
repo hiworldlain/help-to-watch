@@ -187,11 +187,10 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             }
 
             "triggerCallNow" -> {
-                val payload = HeadlessMethodHandler.callPayload(call)
-                val callIntent = Intent(this, CallAlarmActivity::class.java).apply {
-                    putExtra("payload", payload.toString())
-                }
-                startActivity(callIntent)
+                // Same path as a real alarm (full-screen notification), so a
+                // test call still shows when the screen is locked or the app
+                // has gone to the background.
+                HeadlessMethodHandler.ringCallNow(applicationContext, call)
                 result.success(true)
             }
 

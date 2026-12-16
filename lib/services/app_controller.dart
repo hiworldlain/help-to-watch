@@ -1390,11 +1390,13 @@ class AppController extends ChangeNotifier {
 
   /// Launches a Call-Style Alarm using the user's real latest extracted reminder
   /// when available, or a realistic sample call if no reminders exist yet.
-  Future<void> triggerTestCallAlarm() async {
-    if (activeTasks.isNotEmpty) {
-      await triggerCallAlarmForTask(activeTasks.first);
-      return;
-    }
+  /// Rings a sample call after [delay] (so the screen can be locked first).
+  /// It always uses a made-up sample, so Dismiss, Done or ignoring it never
+  /// changes a real reminder.
+  Future<void> triggerTestCallAlarm({
+    Duration delay = const Duration(seconds: 5),
+  }) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
     final now = DateTime.now();
     final demoTask = ReminderTask(
       id: 'demo-call-${now.millisecondsSinceEpoch}',
@@ -1494,6 +1496,11 @@ class AppController extends ChangeNotifier {
         next.updateChannel != _settings.updateChannel;
     final retentionChanged =
         next.messageRetentionDays != _settings.messageRetentionDays;
+    // Android alarms carry these settings with them, so re-arm the ones
+    // already scheduled when they change.
+    final alarmStyleChanged = next.alarmSoundMode != _settings.alarmSoundMode ||
+        next.enableVoiceReadout != _settings.enableVoiceReadout ||
+        next.languageCode != _settings.languageCode;
 
     _settings = next;
     if (updateChannelChanged) {
@@ -1507,6 +1514,12 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     await _applyPlatformConfigurations();
+
+    if (alarmStyleChanged) {
+      for (final task in activeTasks) {
+        if (!task.alarmTriggered) await _schedulePlatformAlarmIfNeeded(task);
+      }
+    }
 
     if (lanServerChanged) {
       if (_settings.lanSyncServerEnabled) {

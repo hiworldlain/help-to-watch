@@ -53,7 +53,13 @@ class S {
   String get noRemindersSubtitle => zh
       ? '在“监控源”开启微信/QQ/WhatsApp/IG/FB/邮箱监控，或点击下方“测试分析消息”体验自动识别。'
       : 'Enable watchers in Sources or tap "Analyze / Simulate" to auto-extract tasks and call alarms from messages.';
-  String get testCallNow => zh ? '体验来电提醒' : 'Test Call Alarm';
+  String get testCallNow => zh ? '测试提醒' : 'Test reminder';
+  String get testReminderHint => zh
+      ? '5 秒后响一个示例来电（含语音播报），不会改动你的真实提醒。可以先锁屏试试。'
+      : 'Rings a sample call in 5 seconds (with voice readout). Your real reminders are not touched. Lock the screen to try it.';
+  String get testReminderScheduled =>
+      zh ? '示例来电将在 5 秒后响起' : 'Sample call rings in 5 seconds';
+  String get advancedVoiceSettings => zh ? '高级语音设置' : 'Advanced voice settings';
   String get simulateMessage => zh ? '粘贴 / 测试分析' : 'Analyze / Paste';
   String get markDone => zh ? '完成' : 'Done';
   String get snooze5 => zh ? '推迟5分钟' : 'Snooze 5m';
@@ -210,8 +216,7 @@ class S {
   String get alarmSoundModeLabel => zh ? '提醒响铃与震动模式' : 'Ringtone & Vibration Mode';
   String get alarmModeRingVibrate => zh ? '响铃 + 震动（强提醒）' : 'Ring & Vibrate (Full Alert)';
   String get alarmModeVibrateOnly => zh ? '仅震动模式（静音不响铃）' : 'Vibrate Only (No Ringtone)';
-  String get alarmModeRingOnly => zh ? '仅响铃模式（不震动）' : 'Ring Only (No Vibration)';
-  String get alarmModeOff => zh ? '关闭模式（静音无震动，仅全屏弹窗）' : 'Off / Silent (Visual Alert Only)';
+  String get alarmModeOff => zh ? '静音（仅全屏弹窗）' : 'Silent (screen only)';
   String get alarmModeOffHint => zh
       ? '关闭模式下不会自动响铃、震动或自动播报语音，仅展示全屏提醒卡片（可手动点击播报）。'
       : 'Off mode suppresses ringtone, vibration, and auto speech; only the full-screen reminder card appears.';

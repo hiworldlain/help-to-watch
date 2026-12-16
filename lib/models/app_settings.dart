@@ -67,9 +67,9 @@ enum SpeechMode {
 enum AlarmSoundMode {
   ringAndVibrate, // Ringtone + Vibration
   vibrateOnly,    // Vibration only (no ringtone)
-  ringOnly,       // Ringtone only (no vibration)
-  off;            // Silent / Off (visual full-screen alert only, no ring, no vibrate, no auto-voice)
+  off;            // Silent (visual full-screen alert only, no ring, no vibrate, no auto-voice)
 
+  /// The old "ringOnly" choice was removed; it now reads as ring + vibrate.
   static AlarmSoundMode fromId(String? id) {
     for (final m in AlarmSoundMode.values) {
       if (m.name == id) return m;
@@ -77,8 +77,7 @@ enum AlarmSoundMode {
     return AlarmSoundMode.ringAndVibrate;
   }
 
-  bool get playsRingtone =>
-      this == AlarmSoundMode.ringAndVibrate || this == AlarmSoundMode.ringOnly;
+  bool get playsRingtone => this == AlarmSoundMode.ringAndVibrate;
 
   bool get vibrates =>
       this == AlarmSoundMode.ringAndVibrate ||
@@ -396,12 +395,9 @@ class AppSettings {
     try {
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final sourcesRaw = (map['enabledSources'] as List?)?.cast<String>();
-      final legacyVibrate = map['enableVibration'] as bool? ?? true;
       final parsedMode = map.containsKey('alarmSoundMode')
           ? AlarmSoundMode.fromId(map['alarmSoundMode'] as String?)
-          : (legacyVibrate
-              ? AlarmSoundMode.ringAndVibrate
-              : AlarmSoundMode.ringOnly);
+          : AlarmSoundMode.ringAndVibrate;
       return AppSettings(
         languageCode: map['languageCode'] as String? ?? 'en',
         themeMode: map['themeMode'] as String? ?? 'dark',

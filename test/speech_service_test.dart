@@ -170,16 +170,19 @@ void main() {
       expect(roundTrip.ttsModel, 'FunAudioLLM/CosyVoice2-0.5B');
       expect(roundTrip.ttsVoice, 'alex');
 
-      // Verify all 4 AlarmSoundMode behaviors & Off mode suppression
+      // Verify the 3 AlarmSoundMode behaviors & Off mode suppression
       const ringVib = AppSettings(alarmSoundMode: AlarmSoundMode.ringAndVibrate);
       expect(ringVib.effectivePlayRingtone, isTrue);
       expect(ringVib.effectiveVibrate, isTrue);
       expect(ringVib.effectiveAutoSpeak, isTrue);
 
-      const ringOnly = AppSettings(alarmSoundMode: AlarmSoundMode.ringOnly);
-      expect(ringOnly.effectivePlayRingtone, isTrue);
-      expect(ringOnly.effectiveVibrate, isFalse);
-      expect(ringOnly.effectiveAutoSpeak, isTrue);
+      const vibOnly = AppSettings(alarmSoundMode: AlarmSoundMode.vibrateOnly);
+      expect(vibOnly.effectivePlayRingtone, isFalse);
+      expect(vibOnly.effectiveVibrate, isTrue);
+      expect(vibOnly.effectiveAutoSpeak, isTrue);
+
+      // The removed "ringOnly" choice reads as ring + vibrate.
+      expect(AlarmSoundMode.fromId('ringOnly'), AlarmSoundMode.ringAndVibrate);
 
       const offMode = AppSettings(
         alarmSoundMode: AlarmSoundMode.off,
@@ -191,7 +194,7 @@ void main() {
 
       // Verify legacy JSON without alarmSoundMode migrates cleanly from enableVibration
       final legacyNoVib = AppSettings.decode('{"enableVibration": false}');
-      expect(legacyNoVib.alarmSoundMode, AlarmSoundMode.ringOnly);
+      expect(legacyNoVib.alarmSoundMode, AlarmSoundMode.ringAndVibrate);
       expect(legacyNoVib.updateChannel, UpdateChannel.stable);
     });
   });
