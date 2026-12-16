@@ -1,11 +1,16 @@
 name: CI - Analyze, Test & Build (Android + Windows x64)
 
+# Checks every push to main and every pull request. Nothing is published
+# here: releases come only from pushing a version tag (see release.yml).
 on:
   push:
-    branches: [ main, master, 'release/**' ]
+    branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   analyze-and-test:
@@ -36,10 +41,10 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release --dart-define=APP_VERSION=1.1.0 --dart-define=GIT_SHA=${{ github.sha }}
+      - run: flutter build apk --release --dart-define=GIT_SHA=${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/upload-artifact@v4
         with:
-          name: help-to-watch-v1.1.0-android-apk
+          name: help-to-watch-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
 
   build-windows:
@@ -54,21 +59,8 @@ jobs:
           cache: true
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get
-      - run: flutter build windows --release --dart-define=APP_VERSION=1.1.0 --dart-define=GIT_SHA=${{ github.sha }}
-      - name: Package Portable ZIP
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath dist\HelpToWatch-v1.1.0-windows-x64-portable.zip -Force
-      - name: Build Windows Installer (Inno Setup)
-        shell: pwsh
-        run: |
-          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
-          }
-          & $iscc /DAppVersion=1.1.0 installer\windows_setup.iss
+      - run: flutter build windows --release --dart-define=GIT_SHA=${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/upload-artifact@v4
         with:
-          name: help-to-watch-v1.1.0-windows-x64
-          path: dist/*
+          name: help-to-watch-windows-x64
+          path: build/windows/x64/runner/Release/*

@@ -12,16 +12,19 @@ import '../models/email_account.dart';
 import '../models/message_source.dart';
 import '../models/reminder_task.dart';
 import 'analyzer_service.dart';
+import 'app_updater_service.dart';
 import 'database_service.dart';
 import 'imap_email_service.dart';
 import 'lan_sync_service.dart';
 import 'native_platform_bridge.dart';
 import 'ringtone_generator.dart';
+import 'speech_service.dart';
+import 'secret_store.dart';
 import 'update_service.dart';
 import 'windows_toast_reader.dart';
 
 /// Central application controller coordinating storage, platform capture engines,
-/// IMAP email polling, LAN sync, hybrid message analysis, GitHub updates, and call-style alarms.
+/// IMAP email polling, LAN sync, hybrid message analysis, GitHub updates, speech, and call-style alarms.
 class AppController extends ChangeNotifier {
   final DatabaseService db;
   final AnalyzerService analyzer;
@@ -30,6 +33,8 @@ class AppController extends ChangeNotifier {
   final NativePlatformBridge nativeBridge;
   final WindowsToastReader windowsToastReader;
   final UpdateService updateService;
+  final AppUpdaterService appUpdater;
+  final SpeechService speechService;
   final Uuid _uuid = const Uuid();
 
   AppSettings _settings = const AppSettings();
@@ -37,9 +42,11 @@ class AppController extends ChangeNotifier {
   List<ReminderTask> _tasks = [];
   List<EmailAccount> _emailAccounts = [];
   PlatformPermissionStatus _platformStatus = const PlatformPermissionStatus();
+  TtsDiagnostics _ttsDiagnostics = const TtsDiagnostics();
   List<String> _localLanIps = [];
 
   UpdateCheckResult? _latestUpdate;
+  InAppUpdateProgress _updateProgress = const InAppUpdateProgress();
   bool _isCheckingUpdate = false;
   bool _updateBannerDismissed = false;
 
@@ -55,7 +62,30 @@ class AppController extends ChangeNotifier {
   Timer? _windowsWatcherTimer;
   Timer? _androidDrainTimer;
   Timer? _emailPollTimer;
+  Timer? _callTimeoutTimer;
+  final Map<String, int> _autoSnoozeCounts = {};
   bool _initialized = false;
+  bool _inMemoryMode = false;
+
+  final SecretStore? _secretsOverride;
+  late final SecretStore secrets;
+
+  /// Passwords / API key read from [secrets] at startup, keyed like the store.
+  final Map<String, String> _secretCache = {};
+
+  /// Reminders more than this late (app closed, PC asleep, phone off) are
+  /// summarised in one notice instead of ringing one call after another.
+  static const Duration missedAlarmGrace = Duration(minutes: 10);
+
+  /// On Android the system AlarmManager rings reminders itself. The in-app
+  /// scheduler only steps in as a fallback once this much time has passed
+  /// without the native alarm reporting that it fired.
+  static const Duration androidNativeFallbackDelay = Duration(seconds: 30);
+
+  /// An unanswered call alarm stops ringing after this long and snoozes.
+  static const Duration callRingTimeout = Duration(seconds: 60);
+  static const Duration autoSnoozeDelay = Duration(minutes: 5);
+  static const int maxAutoSnoozes = 3;
 
   AppController({
     DatabaseService? db,
@@ -65,13 +95,19 @@ class AppController extends ChangeNotifier {
     NativePlatformBridge? nativeBridge,
     WindowsToastReader? windowsToastReader,
     UpdateService? updateService,
-  })  : db = db ?? DatabaseService(),
+    AppUpdaterService? appUpdater,
+    SpeechService? speechService,
+    SecretStore? secrets,
+  })  : _secretsOverride = secrets,
+        db = db ?? DatabaseService(),
         analyzer = analyzer ?? AnalyzerService(),
         emailService = emailService ?? ImapEmailService(),
         lanSync = lanSync ?? LanSyncService(),
         nativeBridge = nativeBridge ?? NativePlatformBridge(),
         windowsToastReader = windowsToastReader ?? WindowsToastReader(),
-        updateService = updateService ?? UpdateService();
+        updateService = updateService ?? UpdateService(),
+        appUpdater = appUpdater ?? AppUpdaterService(),
+        speechService = speechService ?? SpeechService();
 
   // -------------------- Public Getters --------------------
 
@@ -81,15 +117,31 @@ class AppController extends ChangeNotifier {
   List<ReminderTask> get tasks => List.unmodifiable(_tasks);
   List<EmailAccount> get emailAccounts => List.unmodifiable(_emailAccounts);
   PlatformPermissionStatus get platformStatus => _platformStatus;
+  TtsDiagnostics get ttsDiagnostics => _ttsDiagnostics;
   List<String> get localLanIps => List.unmodifiable(_localLanIps);
   UpdateCheckResult? get latestUpdate => _latestUpdate;
+  InAppUpdateProgress get updateProgress => _updateProgress;
   bool get isCheckingUpdate => _isCheckingUpdate;
+  bool get isUpdatingInApp => _updateProgress.isBusy;
   bool get showUpdateBanner =>
       !_updateBannerDismissed && (_latestUpdate?.hasAnyUpdate ?? false);
   ReminderTask? get activeCallTask => _activeCallTask;
   String? get pendingEditTaskId => _pendingEditTaskId;
   bool get isSyncingEmails => _isSyncingEmails;
   String get statusBanner => _statusBanner;
+
+  /// Why the LAN Sync receiver isn't running (e.g. PIN too short), if it failed.
+  String? get lanServerError => _lanServerError;
+  String? _lanServerError;
+
+  Future<void> _startLanServer() async {
+    final (ok, message) = await lanSync.startServer(
+      port: _settings.lanSyncPort,
+      token: _settings.lanSyncToken,
+      zh: _settings.isZh,
+    );
+    _lanServerError = ok ? null : message;
+  }
 
   List<ReminderTask> get activeTasks =>
       _tasks.where((t) => t.isActive).toList();
@@ -115,14 +167,18 @@ class AppController extends ChangeNotifier {
 
   Future<void> init({bool inMemory = false}) async {
     if (_initialized) return;
+    _inMemoryMode = inMemory;
 
     if (inMemory) {
-      db.openInMemory();
+      // Tests may hand in a database they already opened and filled.
+      if (!db.isOpen) db.openInMemory();
     } else {
       await db.open();
     }
 
-    _settings = db.loadSettings();
+    secrets = _secretsOverride ??
+        (inMemory ? MemorySecretStore() : PlatformSecretStore());
+    await _loadSecretsAndMigrate();
     _reloadFromDb();
 
     if (!inMemory) {
@@ -152,11 +208,7 @@ class AppController extends ChangeNotifier {
       // Wire LAN sync callback & start server if enabled
       lanSync.onMessageReceived = _handleLanSyncedMessage;
       if (_settings.lanSyncServerEnabled) {
-        await lanSync.startServer(
-          port: _settings.lanSyncPort,
-          token: _settings.lanSyncToken,
-          zh: _settings.isZh,
-        );
+        await _startLanServer();
       }
 
       // Start background timers
@@ -166,10 +218,18 @@ class AppController extends ChangeNotifier {
       );
 
       if (Platform.isWindows) {
-        // Watermark Windows Notification DB immediately, then poll every 4 seconds
-        await windowsToastReader.pollNewNotifications(
-          enabledSources: _settings.enabledSources,
-        );
+        // Pick up from the last notification read before the app closed, so
+        // messages that arrived meanwhile aren't skipped. The first launch
+        // just marks where Windows' notification list currently ends.
+        final savedToastId = int.tryParse(db.getKv(_toastWatermarkKey) ?? '');
+        if (savedToastId != null) {
+          windowsToastReader.resumeFrom(savedToastId);
+        } else {
+          await windowsToastReader.pollNewNotifications(
+            enabledSources: _settings.enabledSources,
+          );
+          _saveToastWatermark();
+        }
         _windowsWatcherTimer = Timer.periodic(
           const Duration(seconds: 4),
           (_) => _tickWindowsWatchers(),
@@ -177,6 +237,12 @@ class AppController extends ChangeNotifier {
       }
 
       _restartEmailPollTimer();
+      // Check mail soon after launch instead of waiting a full interval.
+      Future<void>.delayed(const Duration(seconds: 5), () {
+        if (_initialized && _emailAccounts.any((a) => a.enabled)) {
+          unawaited(pollAllEmailsNow());
+        }
+      });
 
       // Silently check GitHub Releases & main branch on startup if enabled
       if (_settings.autoCheckUpdates) {
@@ -221,8 +287,15 @@ class AppController extends ChangeNotifier {
     _isCheckingUpdate = true;
     if (!silent) notifyListeners();
     try {
-      final result = await updateService.checkGitHub();
+      final result = await updateService.checkGitHub(
+        channel: _settings.updateChannel,
+      );
       _latestUpdate = result;
+      if (!_updateProgress.isBusy &&
+          _updateProgress.targetTag != null &&
+          _updateProgress.targetTag != result.latestReleaseTag) {
+        _updateProgress = const InAppUpdateProgress();
+      }
       if (result.hasAnyUpdate) {
         _updateBannerDismissed = false;
       }
@@ -238,6 +311,79 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Downloads, verifies (header + SHA-256), and launches the native in-app installer
+  /// for the latest Release / Pre-release package (`.apk` on Android, `-setup.exe` on Windows).
+  Future<NativeInstallStatus> startInAppUpdate() async {
+    final upd = _latestUpdate;
+    if (upd == null || !upd.canInstallInApp || upd.directDownloadUrl == null) {
+      await openUpdateDownload();
+      return NativeInstallStatus.unsupported;
+    }
+    if (_updateProgress.isBusy) {
+      return NativeInstallStatus.launched;
+    }
+
+    final url = upd.directDownloadUrl!;
+    final fileName = (upd.directDownloadFileName ?? '').trim().isNotEmpty
+        ? upd.directDownloadFileName!.trim()
+        : Uri.parse(url).pathSegments.last;
+
+    try {
+      final pkgFile = await appUpdater.downloadAndVerifyPackage(
+        downloadUrl: url,
+        fileName: fileName,
+        sha256SumsUrl: upd.sha256SumsUrl,
+        targetTag: upd.latestReleaseTag,
+        onProgress: (prog) {
+          _updateProgress = prog;
+          notifyListeners();
+        },
+      );
+
+      _updateProgress = _updateProgress.copyWith(
+        stage: InAppUpdateStage.installing,
+        filePath: pkgFile.path,
+        clearError: true,
+      );
+      notifyListeners();
+
+      final installRes = await nativeBridge.installUpdatePackage(pkgFile.path);
+      if (installRes.status == NativeInstallStatus.launched) {
+        _updateProgress = _updateProgress.copyWith(
+          stage: InAppUpdateStage.completed,
+          filePath: pkgFile.path,
+          clearError: true,
+        );
+      } else if (installRes.status == NativeInstallStatus.permissionRequired) {
+        _updateProgress = _updateProgress.copyWith(
+          stage: InAppUpdateStage.permissionRequired,
+          filePath: pkgFile.path,
+          clearError: true,
+        );
+      } else {
+        _updateProgress = _updateProgress.copyWith(
+          stage: InAppUpdateStage.failed,
+          filePath: pkgFile.path,
+          errorMessage: installRes.message ?? 'Installer launch failed',
+        );
+      }
+      notifyListeners();
+      return installRes.status;
+    } catch (e) {
+      _updateProgress = _updateProgress.copyWith(
+        stage: InAppUpdateStage.failed,
+        targetTag: upd.latestReleaseTag,
+        errorMessage: '$e',
+      );
+      notifyListeners();
+      return NativeInstallStatus.error;
+    }
+  }
+
+  Future<bool> openInstallPermissionSettings() async {
+    return nativeBridge.openInstallPermissionSettings();
+  }
+
   Future<bool> openUpdateDownload() async {
     final url = _latestUpdate?.bestUpdateUrl ?? AppInfo.releasesUrl;
     return nativeBridge.openUrl(url);
@@ -248,16 +394,13 @@ class AppController extends ChangeNotifier {
     return nativeBridge.openUrl(url);
   }
 
-  Future<bool> openMainBranch() async {
-    return nativeBridge.openUrl(AppInfo.mainBranchUrl);
-  }
-
   @override
   void dispose() {
     _schedulerTimer?.cancel();
     _windowsWatcherTimer?.cancel();
     _androidDrainTimer?.cancel();
     _emailPollTimer?.cancel();
+    _callTimeoutTimer?.cancel();
     lanSync.stopServer();
     nativeBridge.dispose();
     db.close();
@@ -267,11 +410,153 @@ class AppController extends ChangeNotifier {
   void _reloadFromDb() {
     _messages = db.getMessages(limit: 250);
     _tasks = db.getTasks(limit: 300);
-    _emailAccounts = db.getEmailAccounts();
+    _emailAccounts = _loadEmailAccounts();
+  }
+
+  // -------------------- Secrets (passwords & API key) --------------------
+
+  /// Settings fields that hold secrets, with the secure-storage key for each.
+  static final Map<String, (String Function(AppSettings), AppSettings Function(AppSettings, String))>
+      _settingsSecrets = {
+    SecretStore.aiApiKey: (
+      (st) => st.aiApiKey,
+      (st, v) => st.copyWith(aiApiKey: v),
+    ),
+    SecretStore.ttsApiKey: (
+      (st) => st.ttsApiKey,
+      (st, v) => st.copyWith(ttsApiKey: v),
+    ),
+  };
+
+  /// Reads the API keys and email passwords from secure storage, and moves any
+  /// still sitting in the SQLite database (v1.3.0 and earlier) into it.
+  Future<void> _loadSecretsAndMigrate() async {
+    var stored = db.loadSettings();
+    var inMemory = stored;
+    var dbCopy = stored;
+    var dbChanged = false;
+    for (final entry in _settingsSecrets.entries) {
+      final (getValue, setValue) = entry.value;
+      var value = getValue(stored);
+      if (value.isNotEmpty) {
+        if (await _tryWriteSecret(entry.key, value)) {
+          dbCopy = setValue(dbCopy, '');
+          dbChanged = true;
+        }
+      } else {
+        value = await _tryReadSecret(entry.key) ?? '';
+      }
+      if (value.isNotEmpty) _secretCache[entry.key] = value;
+      inMemory = setValue(inMemory, value);
+    }
+
+    // Replace the PIN that every install shipped with (it's public). A phone
+    // that only sends to a PC keeps it until the PC shows its new PIN, so
+    // syncing doesn't break silently; the phone gets a warning instead.
+    final token = inMemory.lanSyncToken.trim();
+    final phoneOnlyPairedWithLegacy =
+        token == LanSyncService.legacyDefaultToken &&
+            !inMemory.lanSyncServerEnabled &&
+            inMemory.lanSyncTargetHost.trim().isNotEmpty;
+    if (phoneOnlyPairedWithLegacy) {
+      _statusBanner = inMemory.isZh
+          ? '安全提醒：局域网同步仍在使用旧的公开 PIN。请在电脑上查看新的 PIN 并填到这里。'
+          : 'Security: LAN Sync still uses the old public PIN. Enter the new PIN shown on your PC.';
+    } else if (!LanSyncService.isUsableToken(token)) {
+      final fresh = LanSyncService.generateToken();
+      inMemory = inMemory.copyWith(lanSyncToken: fresh);
+      dbCopy = dbCopy.copyWith(lanSyncToken: fresh);
+      dbChanged = true;
+      if (inMemory.lanSyncServerEnabled) {
+        _statusBanner = inMemory.isZh
+            ? '为了安全，局域网同步 PIN 已更换为 $fresh，请在手机上更新。'
+            : 'For security, your LAN Sync PIN changed to $fresh. Enter it on your phone.';
+      }
+    }
+
+    if (dbChanged) db.saveSettings(dbCopy);
+    _settings = inMemory;
+
+    for (final acc in db.getEmailAccounts()) {
+      final key = SecretStore.emailPasswordKey(acc.id);
+      if (acc.password.isNotEmpty) {
+        _secretCache[key] = acc.password;
+        if (await _tryWriteSecret(key, acc.password)) {
+          db.upsertEmailAccount(acc.copyWith(password: ''));
+        }
+      } else {
+        final pw = await _tryReadSecret(key);
+        if (pw != null && pw.isNotEmpty) _secretCache[key] = pw;
+      }
+    }
+  }
+
+  Future<String?> _tryReadSecret(String key) async {
+    try {
+      return await secrets.read(key);
+    } catch (e) {
+      debugPrint('Secure storage read failed for $key: $e');
+      return null;
+    }
+  }
+
+  /// Writes a secret and reads it back. Returns false (and leaves the caller to
+  /// keep its plain-text copy) if secure storage isn't working on this device,
+  /// so a password is never lost.
+  Future<bool> _tryWriteSecret(String key, String value) async {
+    try {
+      await secrets.write(key, value);
+      return await secrets.read(key) == value;
+    } catch (e) {
+      debugPrint('Secure storage write failed for $key: $e');
+      return false;
+    }
+  }
+
+  List<EmailAccount> _loadEmailAccounts() {
+    return db.getEmailAccounts().map((a) {
+      final pw = _secretCache[SecretStore.emailPasswordKey(a.id)];
+      return (pw != null && a.password.isEmpty) ? a.copyWith(password: pw) : a;
+    }).toList();
+  }
+
+  /// Saves an account, keeping its password in secure storage only.
+  Future<void> _persistEmailAccount(EmailAccount account) async {
+    final key = SecretStore.emailPasswordKey(account.id);
+    var dbCopy = account;
+    if (account.password.isNotEmpty) {
+      _secretCache[key] = account.password;
+      if (await _tryWriteSecret(key, account.password)) {
+        dbCopy = account.copyWith(password: '');
+      }
+    }
+    db.upsertEmailAccount(dbCopy);
+  }
+
+  /// Saves settings, keeping API keys in secure storage only.
+  Future<void> _persistSettings(AppSettings next) async {
+    var dbCopy = next;
+    for (final entry in _settingsSecrets.entries) {
+      final (getValue, setValue) = entry.value;
+      final value = getValue(next);
+      if (value.isEmpty) {
+        _secretCache.remove(entry.key);
+        try {
+          await secrets.delete(entry.key);
+        } catch (_) {}
+      } else {
+        _secretCache[entry.key] = value;
+        if (await _tryWriteSecret(entry.key, value)) {
+          dbCopy = setValue(dbCopy, '');
+        }
+      }
+    }
+    db.saveSettings(dbCopy);
   }
 
   Future<void> refreshPlatformStatus() async {
     _platformStatus = await nativeBridge.getStatus();
+    _ttsDiagnostics = await nativeBridge.getTtsDiagnostics();
     _localLanIps = await LanSyncService.getLocalIpv4Addresses();
     notifyListeners();
   }
@@ -366,11 +651,24 @@ class AppController extends ChangeNotifier {
           ? '已通过快捷捕获分析并生成提醒！'
           : 'Captured & analyzed message via quick capture!';
       notifyListeners();
+    } else if (type == 'alarm_fired') {
+      // The Android system alarm rang this reminder; stop the in-app
+      // scheduler from ringing it a second time.
+      final taskId = event['taskId'] as String? ?? '';
+      final task = db.getTaskById(taskId);
+      if (task == null || task.alarmTriggered || task.triggerTime == null) {
+        return;
+      }
+      final firedAt = DateTime.now().add(const Duration(minutes: 1));
+      if (task.triggerTime!.isAfter(firedAt)) return; // already rescheduled
+      db.upsertTask(task.copyWith(alarmTriggered: true, updatedAt: DateTime.now()));
+      _reloadFromDb();
+      notifyListeners();
     } else if (type == 'alarm_action') {
       final action = event['action'] as String? ?? '';
       final taskId = event['taskId'] as String? ?? '';
       if (_activeCallTask?.id == taskId || taskId.startsWith('demo-call-')) {
-        _activeCallTask = null;
+        _clearActiveCall();
         notifyListeners();
       }
       final task = db.getTaskById(taskId);
@@ -381,7 +679,16 @@ class AppController extends ChangeNotifier {
         await dismissTask(task.id);
       } else if (action == 'snooze') {
         final mins = (event['minutes'] as num?)?.toInt() ?? _settings.defaultSnoozeMinutes;
-        await snoozeTask(task.id, Duration(minutes: mins));
+        final untilMs = (event['snoozeUntilMs'] as num?)?.toInt();
+        await snoozeTask(
+          task.id,
+          Duration(minutes: mins),
+          until: untilMs != null
+              ? DateTime.fromMillisecondsSinceEpoch(untilMs)
+              : null,
+          // The lock-screen call already re-armed the system alarm itself.
+          rescheduleNative: untilMs == null,
+        );
       } else if (action == 'open_remark') {
         _pendingEditTaskId = task.id;
         notifyListeners();
@@ -403,6 +710,16 @@ class AppController extends ChangeNotifier {
 
   // -------------------- Windows Background Watchers --------------------
 
+  static const String _toastWatermarkKey = 'windows_toast_last_record_id';
+  int _savedToastWatermark = -1;
+
+  void _saveToastWatermark() {
+    final id = windowsToastReader.lastRecordId;
+    if (id == _savedToastWatermark) return;
+    _savedToastWatermark = id;
+    db.setKv(_toastWatermarkKey, '$id');
+  }
+
   Future<void> _tickWindowsWatchers() async {
     if (!Platform.isWindows) return;
 
@@ -410,6 +727,7 @@ class AppController extends ChangeNotifier {
     if (_settings.watchWindowsNotifications) {
       final toasts = await windowsToastReader.pollNewNotifications(
         enabledSources: _settings.enabledSources,
+        isOwnNotice: nativeBridge.isOwnNotice,
       );
       for (final toast in toasts) {
         await ingestRawMessage(
@@ -422,6 +740,7 @@ class AppController extends ChangeNotifier {
           originDevice: 'windows_toast',
         );
       }
+      _saveToastWatermark();
     }
 
     // 2. Safe read-only Win32 desktop chat window unread title monitor (WeChat PC / QQ PC)
@@ -508,38 +827,58 @@ class AppController extends ChangeNotifier {
             );
             if (saved != null) imported++;
           }
-          final updated = acc.copyWith(
-            lastSeenUid: maxUid,
+          // Re-read the account: it may have been edited while syncing.
+          final current = _currentEmailAccount(acc.id);
+          if (current == null) continue; // deleted during sync
+          final updated = current.copyWith(
+            lastSeenUid: current.imapHost == acc.imapHost &&
+                    current.email == acc.email
+                ? maxUid
+                : current.lastSeenUid,
             lastCheckedAt: DateTime.now(),
             lastStatus: _settings.isZh
                 ? '同步成功（新增 $imported 封）'
                 : 'Synced OK ($imported new)',
           );
-          db.upsertEmailAccount(updated);
+          await _persistEmailAccount(updated);
         } catch (e) {
-          final updated = acc.copyWith(
+          final current = _currentEmailAccount(acc.id);
+          if (current == null) continue;
+          final updated = current.copyWith(
             lastCheckedAt: DateTime.now(),
             lastStatus: _settings.isZh ? '同步出错：$e' : 'Error: $e',
           );
-          db.upsertEmailAccount(updated);
+          await _persistEmailAccount(updated);
         }
       }
-      _emailAccounts = db.getEmailAccounts();
+      _emailAccounts = _loadEmailAccounts();
     } finally {
       _isSyncingEmails = false;
       notifyListeners();
     }
   }
 
+  EmailAccount? _currentEmailAccount(String id) {
+    for (final a in _loadEmailAccounts()) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
   Future<void> saveEmailAccount(EmailAccount account) async {
-    db.upsertEmailAccount(account);
-    _emailAccounts = db.getEmailAccounts();
+    await _persistEmailAccount(account);
+    _emailAccounts = _loadEmailAccounts();
     notifyListeners();
   }
 
   Future<void> deleteEmailAccount(String id) async {
     db.deleteEmailAccount(id);
-    _emailAccounts = db.getEmailAccounts();
+    final key = SecretStore.emailPasswordKey(id);
+    _secretCache.remove(key);
+    try {
+      await secrets.delete(key);
+    } catch (_) {}
+    _emailAccounts = _loadEmailAccounts();
     notifyListeners();
   }
 
@@ -567,7 +906,8 @@ class AppController extends ChangeNotifier {
       receivedAt: ts,
     );
 
-    if (!skipDedupe && db.hasMessageHash(dedupeHash)) {
+    if (!skipDedupe &&
+        db.hasRecentMessageHash(dedupeHash, ts, AnalyzerService.dedupeWindow)) {
       return null;
     }
 
@@ -587,6 +927,11 @@ class AppController extends ChangeNotifier {
       final now = DateTime.now();
       final taskId = _uuid.v4();
       linkedTaskId = taskId;
+      // A message about something that is already over (an old email, a
+      // notification read late) is saved as a reminder but doesn't ring or
+      // show up as "missed".
+      final alreadyOver = analysis.triggerTime != null &&
+          now.difference(analysis.triggerTime!) > missedAlarmGrace;
 
       final task = ReminderTask(
         id: taskId,
@@ -604,7 +949,7 @@ class AppController extends ChangeNotifier {
         importanceScore: analysis.importanceScore,
         category: analysis.category,
         status: TaskStatus.pending,
-        alarmTriggered: false,
+        alarmTriggered: alreadyOver,
         createdAt: now,
         updatedAt: now,
       );
@@ -735,7 +1080,7 @@ class AppController extends ChangeNotifier {
     if (existing == null) return;
     await nativeBridge.cancelNativeAlarm(taskId);
     if (_activeCallTask?.id == taskId) {
-      _activeCallTask = null;
+      _clearActiveCall();
       await nativeBridge.stopCallAlert();
     }
     db.upsertTask(
@@ -749,14 +1094,24 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> snoozeTask(String taskId, Duration delay) async {
+  /// Snoozes a reminder by [delay], or until [until] when the snooze was
+  /// chosen earlier on the Android lock-screen call (so a late drain of that
+  /// event doesn't push the reminder further out).
+  Future<void> snoozeTask(
+    String taskId,
+    Duration delay, {
+    DateTime? until,
+    bool userInitiated = true,
+    bool rescheduleNative = true,
+  }) async {
     final existing = db.getTaskById(taskId);
     if (existing == null) return;
+    if (userInitiated) _autoSnoozeCounts.remove(taskId);
     if (_activeCallTask?.id == taskId) {
-      _activeCallTask = null;
+      _clearActiveCall();
       await nativeBridge.stopCallAlert();
     }
-    final nextTrigger = DateTime.now().add(delay);
+    final nextTrigger = until ?? DateTime.now().add(delay);
     final updated = existing.copyWith(
       status: TaskStatus.snoozed,
       triggerTime: nextTrigger,
@@ -764,7 +1119,7 @@ class AppController extends ChangeNotifier {
       updatedAt: DateTime.now(),
     );
     db.upsertTask(updated);
-    await _schedulePlatformAlarmIfNeeded(updated);
+    if (rescheduleNative) await _schedulePlatformAlarmIfNeeded(updated);
     _reloadFromDb();
     notifyListeners();
   }
@@ -774,7 +1129,7 @@ class AppController extends ChangeNotifier {
     if (existing == null) return;
     await nativeBridge.cancelNativeAlarm(taskId);
     if (_activeCallTask?.id == taskId) {
-      _activeCallTask = null;
+      _clearActiveCall();
       await nativeBridge.stopCallAlert();
     }
     db.upsertTask(
@@ -791,7 +1146,7 @@ class AppController extends ChangeNotifier {
   Future<void> deleteTask(String taskId) async {
     await nativeBridge.cancelNativeAlarm(taskId);
     if (_activeCallTask?.id == taskId) {
-      _activeCallTask = null;
+      _clearActiveCall();
       await nativeBridge.stopCallAlert();
     }
     db.deleteTask(taskId);
@@ -813,55 +1168,171 @@ class AppController extends ChangeNotifier {
     if (!task.triggerTime!.isAfter(DateTime.now())) return;
 
     if (Platform.isAndroid) {
+      final script = SpeechScriptBuilder.buildCallScript(
+        task,
+        uiZh: _settings.isZh,
+      );
       await nativeBridge.scheduleNativeAlarm(
         taskId: task.id,
         title: task.title,
         remark: task.remark,
         originalMessage: task.originalMessage,
         eventTimeText: _formatEventTimeForCall(task),
+        spokenText: script.text,
+        spokenLang: script.languageCode,
         sourceLabel: task.source.label(zh: _settings.isZh),
         sender: task.sender,
         triggerAtMs: task.triggerTime!.millisecondsSinceEpoch,
         isCallStyle: task.alertMode == AlertMode.call,
-        speakAloud: _settings.enableVoiceReadout,
-        vibrate: _settings.enableVibration,
+        playRingtone: _settings.effectivePlayRingtone,
+        speakAloud: _settings.effectiveAutoSpeak,
+        vibrate: _settings.effectiveVibrate,
         languageCode: _settings.languageCode,
       );
     }
   }
 
+  /// Deletes captured messages older than the retention setting (messages
+  /// linked to a reminder are kept). Runs at startup and then once a day.
+  int pruneOldMessages({DateTime? now}) {
+    final at = now ?? DateTime.now();
+    _lastMessagePrune = at;
+    final days = _settings.messageRetentionDays;
+    if (days <= 0) return 0;
+    final removed =
+        db.deleteMessagesOlderThan(at.subtract(Duration(days: days)));
+    if (removed > 0) {
+      _reloadFromDb();
+      notifyListeners();
+    }
+    return removed;
+  }
+
+  DateTime? _lastMessagePrune;
+
   Future<void> _tickReminderScheduler() async {
+    final last = _lastMessagePrune;
+    if (last == null ||
+        DateTime.now().difference(last) > const Duration(days: 1)) {
+      pruneOldMessages();
+    }
     if (_activeCallTask != null) return;
-    final now = DateTime.now();
+    await runReminderSchedulerTick(DateTime.now());
+  }
+
+  /// One pass of the in-app reminder scheduler. Public for tests.
+  ///
+  /// * Reminders that are due ring (call) or show a notice, one call at a time.
+  /// * Reminders more than [missedAlarmGrace] late are marked as missed and
+  ///   summarised in a single notice instead of ringing back to back.
+  /// * On Android the native alarm owns ringing; this only acts as a fallback
+  ///   after [androidNativeFallbackDelay].
+  @visibleForTesting
+  Future<void> runReminderSchedulerTick(DateTime now) async {
+    final missed = <ReminderTask>[];
+    ReminderTask? toRing;
+    final notices = <ReminderTask>[];
+
     for (final task in _tasks) {
       if (!task.isActive || task.alarmTriggered || task.triggerTime == null) {
         continue;
       }
-      if (!task.triggerTime!.isAfter(now)) {
-        // Mark triggered so it doesn't loop every 2 seconds
-        final marked = task.copyWith(alarmTriggered: true, updatedAt: now);
-        db.upsertTask(marked);
-        _reloadFromDb();
+      final trigger = task.triggerTime!;
+      if (trigger.isAfter(now)) continue;
+      if (task.alertMode == AlertMode.silent) continue;
 
-        if (task.alertMode == AlertMode.call) {
-          await triggerCallAlarmForTask(marked);
-          return;
-        } else if (task.alertMode == AlertMode.notice) {
-          await nativeBridge.showStandardNotice(
-            title: '${task.source.label(zh: _settings.isZh)} · ${task.title}',
-            body: task.remark.isNotEmpty ? task.remark : task.originalMessage,
-            taskId: task.id,
-          );
-          if (_settings.enableVoiceReadout && Platform.isWindows) {
-            await nativeBridge.speakText(
-              '${task.title}. ${task.remark}',
-              languageCode: _settings.languageCode,
-            );
-          }
-          notifyListeners();
-        }
+      final lateBy = now.difference(trigger);
+      if (lateBy > missedAlarmGrace) {
+        missed.add(task);
+        continue;
+      }
+      if (_isAndroid && lateBy < androidNativeFallbackDelay) {
+        // Give the system alarm a chance to ring and report back first.
+        continue;
+      }
+      if (task.alertMode == AlertMode.call) {
+        toRing ??= task;
+      } else if (task.alertMode == AlertMode.notice) {
+        notices.add(task);
       }
     }
+
+    if (missed.isEmpty && toRing == null && notices.isEmpty) return;
+
+    for (final task in [...missed, ...notices, ?toRing]) {
+      db.upsertTask(task.copyWith(alarmTriggered: true, updatedAt: now));
+    }
+    _reloadFromDb();
+
+    if (missed.isNotEmpty) {
+      await _showMissedRemindersNotice(missed);
+    }
+
+    for (final task in notices) {
+      await nativeBridge.showStandardNotice(
+        title: '${task.source.label(zh: _settings.isZh)} · ${task.title}',
+        body: task.remark.isNotEmpty ? task.remark : task.originalMessage,
+        taskId: task.id,
+      );
+      if (_settings.effectiveAutoSpeak && Platform.isWindows) {
+        await speakTaskAloud(task);
+      }
+    }
+
+    if (toRing != null) {
+      await triggerCallAlarmForTask(
+        toRing.copyWith(alarmTriggered: true, updatedAt: now),
+      );
+    }
+    notifyListeners();
+  }
+
+  bool get _isAndroid => Platform.isAndroid;
+
+  Future<void> _showMissedRemindersNotice(List<ReminderTask> missed) async {
+    final zh = _settings.isZh;
+    final titles = missed.take(5).map((t) => '• ${t.title}').join('\n');
+    final more = missed.length > 5
+        ? (zh ? '\n…还有 ${missed.length - 5} 条' : '\n…and ${missed.length - 5} more')
+        : '';
+    _statusBanner = zh
+        ? '你错过了 ${missed.length} 条提醒'
+        : 'You missed ${missed.length} reminder${missed.length == 1 ? '' : 's'}';
+    await nativeBridge.showStandardNotice(
+      title: zh
+          ? '错过了 ${missed.length} 条提醒'
+          : 'You missed ${missed.length} reminder${missed.length == 1 ? '' : 's'}',
+      body: '$titles$more',
+      taskId: 'missed-summary',
+    );
+  }
+
+  void _clearActiveCall() {
+    _activeCallTask = null;
+    _callTimeoutTimer?.cancel();
+    _callTimeoutTimer = null;
+  }
+
+  /// Called when an in-app (Windows) call alarm has rung for [callRingTimeout]
+  /// with no answer: stop ringing and snooze, up to [maxAutoSnoozes] times.
+  Future<void> _onCallRingTimeout(String taskId) async {
+    if (_activeCallTask?.id != taskId) return;
+    if (taskId.startsWith('demo-call-')) {
+      await stopActiveCallOverlay();
+      return;
+    }
+    final count = (_autoSnoozeCounts[taskId] ?? 0) + 1;
+    if (count > maxAutoSnoozes) {
+      _autoSnoozeCounts.remove(taskId);
+      final task = _activeCallTask!;
+      _clearActiveCall();
+      await nativeBridge.stopCallAlert();
+      await _showMissedRemindersNotice([task]);
+      notifyListeners();
+      return;
+    }
+    _autoSnoozeCounts[taskId] = count;
+    await snoozeTask(taskId, autoSnoozeDelay, userInitiated: false);
   }
 
   /// Immediately rings the full-screen Call-Style Alarm for a task.
@@ -871,10 +1342,28 @@ class AppController extends ChangeNotifier {
   Future<void> triggerCallAlarmForTask(ReminderTask task) async {
     if (!Platform.isAndroid) {
       _activeCallTask = task;
+      _callTimeoutTimer?.cancel();
+      _callTimeoutTimer = Timer(
+        callRingTimeout,
+        () => _onCallRingTimeout(task.id),
+      );
       notifyListeners();
     } else {
-      _activeCallTask = null;
+      // The native CallAlarmActivity handles its own ring timeout.
+      _clearActiveCall();
       notifyListeners();
+    }
+
+    final script = SpeechScriptBuilder.buildCallScript(
+      task,
+      uiZh: _settings.isZh,
+    );
+    String? neuralWav;
+    if (_settings.effectiveAutoSpeak && _settings.isNeuralTtsConfigured) {
+      neuralWav = await speechService.synthesizeNeuralWav(
+        text: script.text,
+        settings: _settings,
+      );
     }
 
     await nativeBridge.triggerImmediateCallAlarm(
@@ -883,10 +1372,14 @@ class AppController extends ChangeNotifier {
       remark: task.remark,
       originalMessage: task.originalMessage,
       eventTimeText: _formatEventTimeForCall(task),
+      spokenText: script.text,
+      spokenLang: script.languageCode,
+      neuralAudioPath: neuralWav,
       sourceLabel: task.source.label(zh: _settings.isZh),
       sender: task.sender,
-      speakAloud: _settings.enableVoiceReadout,
-      vibrate: _settings.enableVibration,
+      playRingtone: _settings.effectivePlayRingtone,
+      speakAloud: _settings.effectiveAutoSpeak,
+      vibrate: _settings.effectiveVibrate,
       languageCode: _settings.languageCode,
       windowsWavPath: _windowsWavPath,
     );
@@ -894,11 +1387,13 @@ class AppController extends ChangeNotifier {
 
   /// Launches a Call-Style Alarm using the user's real latest extracted reminder
   /// when available, or a realistic sample call if no reminders exist yet.
-  Future<void> triggerTestCallAlarm() async {
-    if (activeTasks.isNotEmpty) {
-      await triggerCallAlarmForTask(activeTasks.first);
-      return;
-    }
+  /// Rings a sample call after [delay] (so the screen can be locked first).
+  /// It always uses a made-up sample, so Dismiss, Done or ignoring it never
+  /// changes a real reminder.
+  Future<void> triggerTestCallAlarm({
+    Duration delay = const Duration(seconds: 5),
+  }) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
     final now = DateTime.now();
     final demoTask = ReminderTask(
       id: 'demo-call-${now.millisecondsSinceEpoch}',
@@ -927,18 +1422,62 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> stopActiveCallOverlay() async {
-    _activeCallTask = null;
+    _clearActiveCall();
     await nativeBridge.stopCallAlert();
     notifyListeners();
+  }
+
+  /// Speaks any task's full extracted title, time, remark, and original message aloud.
+  Future<void> speakTaskAloud(ReminderTask task) async {
+    final script = SpeechScriptBuilder.buildCallScript(
+      task,
+      uiZh: _settings.isZh,
+    );
+    String? neuralWav;
+    if (_settings.isNeuralTtsConfigured) {
+      neuralWav = await speechService.synthesizeNeuralWav(
+        text: script.text,
+        settings: _settings,
+      );
+    }
+    await nativeBridge.speakText(
+      script.text,
+      languageCode: script.languageCode,
+      audioFilePath: neuralWav,
+    );
   }
 
   Future<void> speakActiveCallAgain() async {
     final task = _activeCallTask;
     if (task == null) return;
-    final text = _settings.isZh
-        ? '重要日程提醒，${task.title}。${task.remark}'
-        : 'Important reminder: ${task.title}. ${task.remark}';
-    await nativeBridge.speakText(text, languageCode: _settings.languageCode);
+    await speakTaskAloud(task);
+  }
+
+  /// Speaks a live diagnostic test readout immediately from Settings.
+  Future<void> testVoiceReadout() async {
+    if (activeTasks.isNotEmpty) {
+      await speakTaskAloud(activeTasks.first);
+      return;
+    }
+    final sample = _settings.isZh
+        ? '语音播报测试成功。重要日程提醒：明天下午三点半参加项目评审会议，备注：请提前准备好演示文稿。'
+        : 'Voice readout test succeeded. Important reminder: Product review meeting tomorrow at 3:30 PM. Remark: Bring Q4 slides.';
+    final lang = SpeechScriptBuilder.detectLanguage(
+      sample,
+      fallback: _settings.languageCode,
+    );
+    String? neuralWav;
+    if (_settings.isNeuralTtsConfigured) {
+      neuralWav = await speechService.synthesizeNeuralWav(
+        text: sample,
+        settings: _settings,
+      );
+    }
+    await nativeBridge.speakText(
+      sample,
+      languageCode: lang,
+      audioFilePath: neuralWav,
+    );
   }
 
   // -------------------- Settings Management --------------------
@@ -950,28 +1489,51 @@ class AppController extends ChangeNotifier {
         next.lanSyncToken != _settings.lanSyncToken;
     final pollChanged =
         next.emailPollIntervalMinutes != _settings.emailPollIntervalMinutes;
+    final updateChannelChanged =
+        next.updateChannel != _settings.updateChannel;
+    final retentionChanged =
+        next.messageRetentionDays != _settings.messageRetentionDays;
+    // Android alarms carry these settings with them, so re-arm the ones
+    // already scheduled when they change.
+    final alarmStyleChanged = next.alarmSoundMode != _settings.alarmSoundMode ||
+        next.enableVoiceReadout != _settings.enableVoiceReadout ||
+        next.languageCode != _settings.languageCode;
 
     _settings = next;
-    db.saveSettings(_settings);
+    if (updateChannelChanged) {
+      _latestUpdate = null;
+      if (!_updateProgress.isBusy) {
+        _updateProgress = const InAppUpdateProgress();
+      }
+    }
+    await _persistSettings(_settings);
+    if (retentionChanged) pruneOldMessages();
     notifyListeners();
 
     await _applyPlatformConfigurations();
 
+    if (alarmStyleChanged) {
+      for (final task in activeTasks) {
+        if (!task.alarmTriggered) await _schedulePlatformAlarmIfNeeded(task);
+      }
+    }
+
     if (lanServerChanged) {
       if (_settings.lanSyncServerEnabled) {
-        await lanSync.startServer(
-          port: _settings.lanSyncPort,
-          token: _settings.lanSyncToken,
-          zh: _settings.isZh,
-        );
+        await _startLanServer();
       } else {
         await lanSync.stopServer();
+        _lanServerError = null;
       }
       notifyListeners();
     }
 
     if (pollChanged) {
       _restartEmailPollTimer();
+    }
+
+    if (updateChannelChanged && !_inMemoryMode) {
+      unawaited(checkForUpdates());
     }
   }
 }
