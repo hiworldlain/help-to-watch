@@ -5,6 +5,7 @@ import '../../l10n/app_strings.dart';
 import '../../models/captured_message.dart';
 import '../../models/message_source.dart';
 import '../../services/app_controller.dart';
+import '../theme.dart';
 import '../widgets/message_tester_sheet.dart';
 import '../widgets/source_badge.dart';
 import '../widgets/task_editor_dialog.dart';
@@ -62,7 +63,7 @@ class _RadarScreenState extends State<RadarScreen> {
           // Responsive title row (Expanded text prevents mobile English overflow!)
           Row(
             children: [
-              const Icon(Icons.radar_rounded, color: Color(0xFF38BDF8)),
+              Icon(Icons.radar_rounded, color: AppColors.of(context).info),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -271,16 +272,17 @@ class _CapturedMessageCard extends StatelessWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.16),
+                      color: AppColors.of(context)
+                          .success
+                          .withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
                       zh ? '已提取提醒' : 'Task Linked',
-                      style: const TextStyle(
-                        color: Color(0xFF10B981),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: AppColors.of(context).success,
+                            fontWeight: FontWeight.w700,
+                          ),
                     ),
                   ),
                 Text(

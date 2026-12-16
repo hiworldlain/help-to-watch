@@ -7,6 +7,7 @@ import '../../l10n/app_strings.dart';
 import '../../models/email_account.dart';
 import '../../models/message_source.dart';
 import '../../services/app_controller.dart';
+import '../theme.dart';
 import '../widgets/source_badge.dart';
 
 /// Platform-tailored Sources & Sync screen:
@@ -227,6 +228,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
     final st = c.settings;
     final zh = st.isZh;
     final s = S(zh);
+    final colors = AppColors.of(context);
     final status = c.platformStatus;
 
     return Scaffold(
@@ -262,7 +264,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.android_rounded, color: Color(0xFF3DDC84)),
+                        const Icon(Icons.android_rounded, color: AppPalette.android),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -325,8 +327,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.desktop_windows_rounded,
-                            color: Color(0xFF38BDF8)),
+                        Icon(Icons.desktop_windows_rounded,
+                            color: colors.info),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -348,13 +350,13 @@ class _SourcesScreenState extends State<SourcesScreen> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF38BDF8).withValues(alpha: 0.12),
+                        color: colors.info.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.keyboard_command_key_rounded,
-                              size: 18, color: Color(0xFF38BDF8)),
+                          Icon(Icons.keyboard_command_key_rounded,
+                              size: 18, color: colors.info),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -563,8 +565,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.wifi_tethering_rounded,
-                          color: Color(0xFF10B981)),
+                      Icon(Icons.wifi_tethering_rounded,
+                          color: colors.success),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -590,7 +592,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withValues(alpha: 0.12),
+                        color: colors.success.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Row(
@@ -598,10 +600,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                           Expanded(
                             child: Text(
                               '${s.lanServerAddress}: ${c.localLanIps.join(", ")}  ·  ${s.lanPort}: ${st.lanSyncPort}  ·  ${s.lanToken}: ${st.lanSyncToken}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12,
-                              ),
+                              style: Theme.of(context).textTheme.labelMedium,
                             ),
                           ),
                           IconButton(
@@ -807,19 +806,23 @@ class _PermissionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     return ListTile(
       contentPadding: EdgeInsets.zero,
       dense: true,
       leading: Icon(
         granted ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
-        color: granted ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+        color: granted ? colors.success : colors.warning,
       ),
       title: Text(title),
       trailing: granted
           ? Chip(
               label: Text(
                 grantedLabel,
-                style: const TextStyle(fontSize: 11, color: Color(0xFF10B981)),
+                style: Theme.of(context)
+                    .textTheme
+                    .labelSmall
+                    ?.copyWith(color: colors.success),
               ),
             )
           : FilledButton.tonal(

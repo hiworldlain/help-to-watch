@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../l10n/app_strings.dart';
 import '../../models/reminder_task.dart';
+import '../theme.dart';
 import 'source_badge.dart';
 
 /// 100% solid opaque full-screen "Incoming Call" ringing overlay shown on Windows x64
@@ -58,7 +59,8 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
     final task = widget.task;
     final brand = task.source.brandColor;
     // Blend with solid opaque dark navy so NO background UI ever bleeds through like a translucent film
-    const solidBase = Color(0xFF070B16);
+    const solidBase = CallPalette.background;
+    final tt = Theme.of(context).textTheme;
     final solidAccent = Color.lerp(solidBase, brand, 0.16)!;
     final timeStr = task.eventTime != null
         ? DateFormat('MMM d, HH:mm').format(task.eventTime!)
@@ -103,7 +105,7 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                           children: [
                             const Icon(
                               Icons.phone_in_talk_rounded,
-                              color: Color(0xFF34D399),
+                              color: CallPalette.header,
                               size: 18,
                             ),
                             const SizedBox(width: 8),
@@ -111,9 +113,8 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                               child: Text(
                                 s.incomingCallHeader,
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Color(0xFF34D399),
-                                  fontSize: 12,
+                                style: tt.labelMedium?.copyWith(
+                                  color: CallPalette.header,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 1.2,
                                 ),
@@ -169,7 +170,7 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                       child: Icon(
                                         task.source.icon,
                                         size: 38,
-                                        color: Colors.white,
+                                        color: CallPalette.text,
                                       ),
                                     ),
                                   ],
@@ -182,9 +183,8 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                   ? task.sender
                                   : task.source.label(zh: widget.zh),
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 15,
+                              style: tt.bodyLarge?.copyWith(
+                                color: CallPalette.textSecondary,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -192,11 +192,9 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                             Text(
                               task.title,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 22,
+                              style: tt.headlineSmall?.copyWith(
+                                color: CallPalette.text,
                                 fontWeight: FontWeight.w800,
-                                height: 1.25,
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -206,7 +204,7 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF1E293B),
+                                color: CallPalette.pill,
                                 borderRadius: BorderRadius.circular(999),
                               ),
                               child: Row(
@@ -215,17 +213,16 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                   const Icon(
                                     Icons.schedule_rounded,
                                     size: 16,
-                                    color: Color(0xFFFBBF24),
+                                    color: CallPalette.time,
                                   ),
                                   const SizedBox(width: 6),
                                   Flexible(
                                     child: Text(
                                       '${s.eventTime}: $timeStr',
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Color(0xFFFBBF24),
+                                      style: tt.labelLarge?.copyWith(
+                                        color: CallPalette.time,
                                         fontWeight: FontWeight.w700,
-                                        fontSize: 13,
                                       ),
                                     ),
                                   ),
@@ -238,10 +235,10 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF131D35),
+                                  color: CallPalette.remarkCard,
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                    color: const Color(0xFF334155),
+                                    color: CallPalette.remarkBorder,
                                   ),
                                 ),
                                 child: Column(
@@ -251,7 +248,7 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                       children: [
                                         const Icon(
                                           Icons.sticky_note_2_rounded,
-                                          color: Color(0xFF93C5FD),
+                                          color: CallPalette.remark,
                                           size: 16,
                                         ),
                                         const SizedBox(width: 6),
@@ -259,9 +256,8 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                           child: Text(
                                             s.remarkLabel,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Color(0xFF93C5FD),
-                                              fontSize: 12,
+                                            style: tt.labelMedium?.copyWith(
+                                              color: CallPalette.remark,
                                               fontWeight: FontWeight.w700,
                                             ),
                                           ),
@@ -271,10 +267,8 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                     const SizedBox(height: 6),
                                     Text(
                                       task.remark,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 15,
-                                        height: 1.4,
+                                      style: tt.bodyLarge?.copyWith(
+                                        color: CallPalette.text,
                                       ),
                                     ),
                                   ],
@@ -287,10 +281,10 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                 width: double.infinity,
                                 padding: const EdgeInsets.all(14),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF0F172A),
+                                  color: CallPalette.messageCard,
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                    color: const Color(0xFF1E293B),
+                                    color: CallPalette.messageBorder,
                                   ),
                                 ),
                                 child: Column(
@@ -300,7 +294,7 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                       children: [
                                         const Icon(
                                           Icons.message_rounded,
-                                          color: Color(0xFF94A3B8),
+                                          color: CallPalette.messageLabel,
                                           size: 15,
                                         ),
                                         const SizedBox(width: 6),
@@ -308,9 +302,8 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                           child: Text(
                                             s.originalMsgLabel,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Color(0xFF94A3B8),
-                                              fontSize: 12,
+                                            style: tt.labelMedium?.copyWith(
+                                              color: CallPalette.messageLabel,
                                               fontWeight: FontWeight.w700,
                                             ),
                                           ),
@@ -320,10 +313,8 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                     const SizedBox(height: 6),
                                     Text(
                                       task.originalMessage,
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 14,
-                                        height: 1.4,
+                                      style: tt.bodyMedium?.copyWith(
+                                        color: CallPalette.textSecondary,
                                       ),
                                     ),
                                   ],
@@ -335,11 +326,13 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                               onPressed: widget.onSpeakAgain,
                               icon: const Icon(
                                 Icons.volume_up_rounded,
-                                color: Colors.white70,
+                                color: CallPalette.textSecondary,
                               ),
                               label: Text(
                                 s.speakAgain,
-                                style: const TextStyle(color: Colors.white70),
+                                style: const TextStyle(
+                                  color: CallPalette.textSecondary,
+                                ),
                               ),
                             ),
                           ],
@@ -359,8 +352,8 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                               onPressed: () =>
                                   widget.onSnooze(widget.defaultSnoozeMinutes),
                               style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xFFFBBF24),
-                                side: const BorderSide(color: Color(0xFFFBBF24)),
+                                foregroundColor: CallPalette.snooze,
+                                side: const BorderSide(color: CallPalette.snooze),
                               ),
                               icon: const Icon(Icons.snooze_rounded, size: 17),
                               label: Text(
@@ -370,8 +363,8 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                             OutlinedButton.icon(
                               onPressed: () => widget.onSnooze(15),
                               style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xFFFBBF24),
-                                side: const BorderSide(color: Color(0xFFFBBF24)),
+                                foregroundColor: CallPalette.snooze,
+                                side: const BorderSide(color: CallPalette.snooze),
                               ),
                               icon: const Icon(Icons.snooze_rounded, size: 17),
                               label: Text(s.snooze15),
@@ -379,8 +372,8 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                             OutlinedButton.icon(
                               onPressed: widget.onOpenRemark,
                               style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xFF93C5FD),
-                                side: const BorderSide(color: Color(0xFF93C5FD)),
+                                foregroundColor: CallPalette.remark,
+                                side: const BorderSide(color: CallPalette.remark),
                               ),
                               icon: const Icon(Icons.edit_note_rounded, size: 17),
                               label: Text(s.answerAndRemark),
@@ -393,7 +386,7 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                           children: [
                             Expanded(
                               child: _RoundCallButton(
-                                color: const Color(0xFFEF4444),
+                                color: CallPalette.decline,
                                 icon: Icons.call_end_rounded,
                                 label: s.dismissCall,
                                 onTap: widget.onDismiss,
@@ -401,7 +394,7 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                             ),
                             Expanded(
                               child: _RoundCallButton(
-                                color: const Color(0xFF10B981),
+                                color: CallPalette.accept,
                                 icon: Icons.call_rounded,
                                 label: s.acceptDone,
                                 onTap: widget.onAcceptDone,
@@ -458,7 +451,7 @@ class _RoundCallButton extends StatelessWidget {
                   ),
                 ],
               ),
-              child: Icon(icon, color: Colors.white, size: 30),
+              child: Icon(icon, color: CallPalette.text, size: 30),
             ),
             const SizedBox(height: 8),
             Text(
@@ -466,11 +459,9 @@ class _RoundCallButton extends StatelessWidget {
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: CallPalette.text,
+                  ),
             ),
           ],
         ),
