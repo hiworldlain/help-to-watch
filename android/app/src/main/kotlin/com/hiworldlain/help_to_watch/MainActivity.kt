@@ -2,6 +2,7 @@ package com.hiworldlain.help_to_watch
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -128,6 +129,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                         "notificationListenerEnabled" to isNotificationListenerEnabled(),
                         "postNotificationsGranted" to isPostNotificationsGranted(),
                         "exactAlarmGranted" to isExactAlarmGranted(),
+                        "fullScreenIntentGranted" to isFullScreenIntentGranted(),
                         "batteryOptimizationIgnored" to isBatteryOptimizationIgnored(),
                         "canInstallPackages" to canInstallPackages()
                     )
@@ -168,7 +170,24 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             }
 
             "openExactAlarmSettings" -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // One checklist row covers both: open whichever is still missing.
+                if (isExactAlarmGranted() && !isFullScreenIntentGranted() &&
+                    Build.VERSION.SDK_INT >= 34
+                ) {
+                    try {
+                        val i = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                            data = Uri.parse("package:$packageName")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(i)
+                    } catch (_: Throwable) {
+                        val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(i)
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val i = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                         data = Uri.parse("package:$packageName")
                     }
@@ -464,6 +483,19 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
             am.canScheduleExactAlarms()
+        } else {
+            true
+        }
+    }
+
+    /**
+     * Android 14+ lets the user (or the phone maker) turn off full-screen alerts.
+     * Without it the call-style alarm only shows as a heads-up notification.
+     */
+    private fun isFullScreenIntentGranted(): Boolean {
+        return if (Build.VERSION.SDK_INT >= 34) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.canUseFullScreenIntent()
         } else {
             true
         }
