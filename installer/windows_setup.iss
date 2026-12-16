@@ -23,6 +23,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=force
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -39,4 +40,4 @@ Name: "{group}\Uninstall Help to Watch"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Help to Watch"; Filename: "{app}\help_to_watch.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\help_to_watch.exe"; Description: "{cm:LaunchProgram,Help to Watch}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\help_to_watch.exe"; Description: "{cm:LaunchProgram,Help to Watch}"; Flags: nowait postinstall
