@@ -19,6 +19,7 @@ import 'lan_sync_service.dart';
 import 'native_platform_bridge.dart';
 import 'ringtone_generator.dart';
 import 'speech_service.dart';
+import 'secret_store.dart';
 import 'update_service.dart';
 import 'windows_toast_reader.dart';
 
@@ -66,6 +67,12 @@ class AppController extends ChangeNotifier {
   bool _initialized = false;
   bool _inMemoryMode = false;
 
+  final SecretStore? _secretsOverride;
+  late final SecretStore secrets;
+
+  /// Passwords / API key read from [secrets] at startup, keyed like the store.
+  final Map<String, String> _secretCache = {};
+
   /// Reminders more than this late (app closed, PC asleep, phone off) are
   /// summarised in one notice instead of ringing one call after another.
   static const Duration missedAlarmGrace = Duration(minutes: 10);
@@ -90,7 +97,9 @@ class AppController extends ChangeNotifier {
     UpdateService? updateService,
     AppUpdaterService? appUpdater,
     SpeechService? speechService,
-  })  : db = db ?? DatabaseService(),
+    SecretStore? secrets,
+  })  : _secretsOverride = secrets,
+        db = db ?? DatabaseService(),
         analyzer = analyzer ?? AnalyzerService(),
         emailService = emailService ?? ImapEmailService(),
         lanSync = lanSync ?? LanSyncService(),
@@ -121,6 +130,19 @@ class AppController extends ChangeNotifier {
   bool get isSyncingEmails => _isSyncingEmails;
   String get statusBanner => _statusBanner;
 
+  /// Why the LAN Sync receiver isn't running (e.g. PIN too short), if it failed.
+  String? get lanServerError => _lanServerError;
+  String? _lanServerError;
+
+  Future<void> _startLanServer() async {
+    final (ok, message) = await lanSync.startServer(
+      port: _settings.lanSyncPort,
+      token: _settings.lanSyncToken,
+      zh: _settings.isZh,
+    );
+    _lanServerError = ok ? null : message;
+  }
+
   List<ReminderTask> get activeTasks =>
       _tasks.where((t) => t.isActive).toList();
 
@@ -148,12 +170,15 @@ class AppController extends ChangeNotifier {
     _inMemoryMode = inMemory;
 
     if (inMemory) {
-      db.openInMemory();
+      // Tests may hand in a database they already opened and filled.
+      if (!db.isOpen) db.openInMemory();
     } else {
       await db.open();
     }
 
-    _settings = db.loadSettings();
+    secrets = _secretsOverride ??
+        (inMemory ? MemorySecretStore() : PlatformSecretStore());
+    await _loadSecretsAndMigrate();
     _reloadFromDb();
 
     if (!inMemory) {
@@ -183,11 +208,7 @@ class AppController extends ChangeNotifier {
       // Wire LAN sync callback & start server if enabled
       lanSync.onMessageReceived = _handleLanSyncedMessage;
       if (_settings.lanSyncServerEnabled) {
-        await lanSync.startServer(
-          port: _settings.lanSyncPort,
-          token: _settings.lanSyncToken,
-          zh: _settings.isZh,
-        );
+        await _startLanServer();
       }
 
       // Start background timers
@@ -378,7 +399,148 @@ class AppController extends ChangeNotifier {
   void _reloadFromDb() {
     _messages = db.getMessages(limit: 250);
     _tasks = db.getTasks(limit: 300);
-    _emailAccounts = db.getEmailAccounts();
+    _emailAccounts = _loadEmailAccounts();
+  }
+
+  // -------------------- Secrets (passwords & API key) --------------------
+
+  /// Settings fields that hold secrets, with the secure-storage key for each.
+  static final Map<String, (String Function(AppSettings), AppSettings Function(AppSettings, String))>
+      _settingsSecrets = {
+    SecretStore.aiApiKey: (
+      (st) => st.aiApiKey,
+      (st, v) => st.copyWith(aiApiKey: v),
+    ),
+    SecretStore.ttsApiKey: (
+      (st) => st.ttsApiKey,
+      (st, v) => st.copyWith(ttsApiKey: v),
+    ),
+  };
+
+  /// Reads the API keys and email passwords from secure storage, and moves any
+  /// still sitting in the SQLite database (v1.3.0 and earlier) into it.
+  Future<void> _loadSecretsAndMigrate() async {
+    var stored = db.loadSettings();
+    var inMemory = stored;
+    var dbCopy = stored;
+    var dbChanged = false;
+    for (final entry in _settingsSecrets.entries) {
+      final (getValue, setValue) = entry.value;
+      var value = getValue(stored);
+      if (value.isNotEmpty) {
+        if (await _tryWriteSecret(entry.key, value)) {
+          dbCopy = setValue(dbCopy, '');
+          dbChanged = true;
+        }
+      } else {
+        value = await _tryReadSecret(entry.key) ?? '';
+      }
+      if (value.isNotEmpty) _secretCache[entry.key] = value;
+      inMemory = setValue(inMemory, value);
+    }
+
+    // Replace the PIN that every install shipped with (it's public). A phone
+    // that only sends to a PC keeps it until the PC shows its new PIN, so
+    // syncing doesn't break silently; the phone gets a warning instead.
+    final token = inMemory.lanSyncToken.trim();
+    final phoneOnlyPairedWithLegacy =
+        token == LanSyncService.legacyDefaultToken &&
+            !inMemory.lanSyncServerEnabled &&
+            inMemory.lanSyncTargetHost.trim().isNotEmpty;
+    if (phoneOnlyPairedWithLegacy) {
+      _statusBanner = inMemory.isZh
+          ? '安全提醒：局域网同步仍在使用旧的公开 PIN。请在电脑上查看新的 PIN 并填到这里。'
+          : 'Security: LAN Sync still uses the old public PIN. Enter the new PIN shown on your PC.';
+    } else if (!LanSyncService.isUsableToken(token)) {
+      final fresh = LanSyncService.generateToken();
+      inMemory = inMemory.copyWith(lanSyncToken: fresh);
+      dbCopy = dbCopy.copyWith(lanSyncToken: fresh);
+      dbChanged = true;
+      if (inMemory.lanSyncServerEnabled) {
+        _statusBanner = inMemory.isZh
+            ? '为了安全，局域网同步 PIN 已更换为 $fresh，请在手机上更新。'
+            : 'For security, your LAN Sync PIN changed to $fresh. Enter it on your phone.';
+      }
+    }
+
+    if (dbChanged) db.saveSettings(dbCopy);
+    _settings = inMemory;
+
+    for (final acc in db.getEmailAccounts()) {
+      final key = SecretStore.emailPasswordKey(acc.id);
+      if (acc.password.isNotEmpty) {
+        _secretCache[key] = acc.password;
+        if (await _tryWriteSecret(key, acc.password)) {
+          db.upsertEmailAccount(acc.copyWith(password: ''));
+        }
+      } else {
+        final pw = await _tryReadSecret(key);
+        if (pw != null && pw.isNotEmpty) _secretCache[key] = pw;
+      }
+    }
+  }
+
+  Future<String?> _tryReadSecret(String key) async {
+    try {
+      return await secrets.read(key);
+    } catch (e) {
+      debugPrint('Secure storage read failed for $key: $e');
+      return null;
+    }
+  }
+
+  /// Writes a secret and reads it back. Returns false (and leaves the caller to
+  /// keep its plain-text copy) if secure storage isn't working on this device,
+  /// so a password is never lost.
+  Future<bool> _tryWriteSecret(String key, String value) async {
+    try {
+      await secrets.write(key, value);
+      return await secrets.read(key) == value;
+    } catch (e) {
+      debugPrint('Secure storage write failed for $key: $e');
+      return false;
+    }
+  }
+
+  List<EmailAccount> _loadEmailAccounts() {
+    return db.getEmailAccounts().map((a) {
+      final pw = _secretCache[SecretStore.emailPasswordKey(a.id)];
+      return (pw != null && a.password.isEmpty) ? a.copyWith(password: pw) : a;
+    }).toList();
+  }
+
+  /// Saves an account, keeping its password in secure storage only.
+  Future<void> _persistEmailAccount(EmailAccount account) async {
+    final key = SecretStore.emailPasswordKey(account.id);
+    var dbCopy = account;
+    if (account.password.isNotEmpty) {
+      _secretCache[key] = account.password;
+      if (await _tryWriteSecret(key, account.password)) {
+        dbCopy = account.copyWith(password: '');
+      }
+    }
+    db.upsertEmailAccount(dbCopy);
+  }
+
+  /// Saves settings, keeping API keys in secure storage only.
+  Future<void> _persistSettings(AppSettings next) async {
+    var dbCopy = next;
+    for (final entry in _settingsSecrets.entries) {
+      final (getValue, setValue) = entry.value;
+      final value = getValue(next);
+      if (value.isEmpty) {
+        _secretCache.remove(entry.key);
+        try {
+          await secrets.delete(entry.key);
+        } catch (_) {}
+      } else {
+        _secretCache[entry.key] = value;
+        if (await _tryWriteSecret(entry.key, value)) {
+          dbCopy = setValue(dbCopy, '');
+        }
+      }
+    }
+    db.saveSettings(dbCopy);
   }
 
   Future<void> refreshPlatformStatus() async {
@@ -649,16 +811,16 @@ class AppController extends ChangeNotifier {
                 ? '同步成功（新增 $imported 封）'
                 : 'Synced OK ($imported new)',
           );
-          db.upsertEmailAccount(updated);
+          await _persistEmailAccount(updated);
         } catch (e) {
           final updated = acc.copyWith(
             lastCheckedAt: DateTime.now(),
             lastStatus: _settings.isZh ? '同步出错：$e' : 'Error: $e',
           );
-          db.upsertEmailAccount(updated);
+          await _persistEmailAccount(updated);
         }
       }
-      _emailAccounts = db.getEmailAccounts();
+      _emailAccounts = _loadEmailAccounts();
     } finally {
       _isSyncingEmails = false;
       notifyListeners();
@@ -666,14 +828,19 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> saveEmailAccount(EmailAccount account) async {
-    db.upsertEmailAccount(account);
-    _emailAccounts = db.getEmailAccounts();
+    await _persistEmailAccount(account);
+    _emailAccounts = _loadEmailAccounts();
     notifyListeners();
   }
 
   Future<void> deleteEmailAccount(String id) async {
     db.deleteEmailAccount(id);
-    _emailAccounts = db.getEmailAccounts();
+    final key = SecretStore.emailPasswordKey(id);
+    _secretCache.remove(key);
+    try {
+      await secrets.delete(key);
+    } catch (_) {}
+    _emailAccounts = _loadEmailAccounts();
     notifyListeners();
   }
 
@@ -1263,20 +1430,17 @@ class AppController extends ChangeNotifier {
         _updateProgress = const InAppUpdateProgress();
       }
     }
-    db.saveSettings(_settings);
+    await _persistSettings(_settings);
     notifyListeners();
 
     await _applyPlatformConfigurations();
 
     if (lanServerChanged) {
       if (_settings.lanSyncServerEnabled) {
-        await lanSync.startServer(
-          port: _settings.lanSyncPort,
-          token: _settings.lanSyncToken,
-          zh: _settings.isZh,
-        );
+        await _startLanServer();
       } else {
         await lanSync.stopServer();
+        _lanServerError = null;
       }
       notifyListeners();
     }
