@@ -443,6 +443,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ],
                     ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<int>(
+                    key: const Key('message_retention_dropdown'),
+                    isExpanded: true,
+                    initialValue: st.messageRetentionDays,
+                    decoration: InputDecoration(
+                      labelText: s.messageRetentionLabel,
+                      helperText: s.messageRetentionHelp,
+                      helperMaxLines: 2,
+                    ),
+                    items: [
+                      for (final days in const [30, 90, 365, 0])
+                        DropdownMenuItem(
+                          value: days,
+                          child: Text(
+                            s.messageRetentionOption(days),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (days) {
+                      if (days != null) {
+                        c.updateSettings(st.copyWith(messageRetentionDays: days));
+                      }
+                    },
+                  ),
                 ],
               ),
             ),

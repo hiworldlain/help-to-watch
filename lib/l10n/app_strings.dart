@@ -198,6 +198,15 @@ class S {
 
   // Call-Style Alarm & Voice
   String get alarmSection => zh ? '来电提醒与语音播报' : 'Call-Style Alarm & Voice Readout';
+  String get messageRetentionLabel => zh ? '保留捕获的消息' : 'Keep captured messages';
+  String get messageRetentionHelp => zh
+      ? '更早的消息会自动删除。已生成提醒的消息会一直保留。'
+      : 'Older messages are deleted automatically. Messages linked to a reminder are always kept.';
+  String messageRetentionOption(int days) {
+    if (days <= 0) return zh ? '永久保留' : 'Forever';
+    if (days == 365) return zh ? '1 年' : '1 year';
+    return zh ? '$days 天' : '$days days';
+  }
   String get alarmSoundModeLabel => zh ? '提醒响铃与震动模式' : 'Ringtone & Vibration Mode';
   String get alarmModeRingVibrate => zh ? '响铃 + 震动（强提醒）' : 'Ring & Vibrate (Full Alert)';
   String get alarmModeVibrateOnly => zh ? '仅震动模式（静音不响铃）' : 'Vibrate Only (No Ringtone)';

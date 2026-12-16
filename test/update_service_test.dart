@@ -117,7 +117,8 @@ void main() {
       expect(res.channel, UpdateChannel.stable);
       expect(res.trackedRef, 'main');
       expect(res.hasReleaseUpdate, isTrue);
-      expect(res.hasMainCommitUpdate, isTrue);
+      // A newer commit on main alone is not an installable update.
+      expect(res.hasMainCommitUpdate, isFalse);
       expect(res.latestReleaseTag, 'v1.2.0');
       expect(res.shortMainSha, 'abcdef1');
       expect(res.latestMainMessage, 'feat: add auto update button');
@@ -331,7 +332,9 @@ void main() {
       expect(betaHasUpdate.hasReleaseUpdate, isTrue);
       expect(betaHasUpdate.bestUpdateUrl, contains('release%2Fv1.2.0'));
 
-      // 3) Stable channel check -> tracks main (v1.1.0 from pubspec.yaml) cleanly despite 403!
+      // 3) Stable channel check -> only published releases count, despite 403!
+      //    main's pubspec says 1.1.0 but only v1.0.0 is released, so a v1.0.0
+      //    user is up to date (it must not offer the v1.0.0 APK as "v1.1.0").
       final stableRes = await service.checkGitHub(
         channel: UpdateChannel.stable,
         currentVersionOverride: '1.0.0',
@@ -340,10 +343,9 @@ void main() {
       );
       expect(stableRes.error, isNull);
       expect(stableRes.trackedRef, 'main');
-      expect(stableRes.latestReleaseTag, 'v1.1.0');
+      expect(stableRes.latestReleaseTag, 'v1.0.0');
       expect(stableRes.shortMainSha, '717e673');
-      expect(stableRes.hasReleaseUpdate, isTrue);
-      expect(stableRes.bestUpdateUrl, endsWith('HelpToWatch-v1.0.0-android.apk'));
+      expect(stableRes.hasAnyUpdate, isFalse);
     });
 
     test('Beta channel resolves auto-published GitHub Pre-release direct .apk & .exe assets with canInstallInApp=true even under API 403', () async {

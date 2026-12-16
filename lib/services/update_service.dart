@@ -171,7 +171,6 @@ class UpdateService {
     String? mainSha;
     String? mainMessage;
     String? mainDate;
-    String? mainPubspecVersion;
     String? errorMsg;
 
     // 1. Primary rate-limit-free sources: git info/refs, releases.atom, commits/main.atom, raw pubspec
@@ -218,11 +217,6 @@ class UpdateService {
       mainMessage = mainCommit.message;
       mainDate = mainCommit.date;
     }
-
-    mainPubspecVersion = await _fetchPubspecVersion(
-      AppInfo.defaultBranch,
-      webHeaders,
-    );
 
     // 2. Best-effort REST API enrichment/fallback (403 rate limits are silently ignored when web data exists)
     try {
@@ -285,26 +279,19 @@ class UpdateService {
       }
     }
 
-    // If main branch pubspec is ahead of latest published Release tag, reflect it gracefully
-    final effectiveStableVersion =
-        (mainPubspecVersion != null &&
-            (latestTag == null ||
-                compareVersions(mainPubspecVersion, latestTag) > 0))
-        ? 'v$mainPubspecVersion'
-        : latestTag;
-
+    // Stable only announces versions that have a published (non-prerelease)
+    // Release. A version bump in main's pubspec.yaml, or a new commit on main,
+    // has nothing to download yet: announcing it used to offer the *older*
+    // release's installer as if it were the new version.
+    final effectiveStableVersion = latestTag;
     final cmpVersion = effectiveStableVersion != null
         ? compareVersions(effectiveStableVersion, currentVersion)
         : 0;
     final hasReleaseUpdate =
         effectiveStableVersion != null && cmpVersion > 0;
 
-    final hasMainCommitUpdate = currentSha.isNotEmpty &&
-        mainSha != null &&
-        mainSha.isNotEmpty &&
-        !mainSha.startsWith(currentSha) &&
-        !currentSha.startsWith(mainSha) &&
-        (effectiveStableVersion == null || cmpVersion >= 0);
+    // Commits on main are shown for information only, never as an update.
+    const hasMainCommitUpdate = false;
 
     return UpdateCheckResult(
       channel: UpdateChannel.stable,
@@ -671,24 +658,6 @@ class UpdateService {
           .timeout(const Duration(seconds: 8));
       if (resp.statusCode == 200) {
         return parseCommitsAtom(utf8.decode(resp.bodyBytes, allowMalformed: true));
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  Future<String?> _fetchPubspecVersion(
-    String ref,
-    Map<String, String> headers,
-  ) async {
-    try {
-      final uri = Uri.parse(
-        'https://raw.githubusercontent.com/${AppInfo.repoOwner}/${AppInfo.repoName}/$ref/pubspec.yaml',
-      );
-      final resp = await _client
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 8));
-      if (resp.statusCode == 200) {
-        return parsePubspecVersion(utf8.decode(resp.bodyBytes, allowMalformed: true));
       }
     } catch (_) {}
     return null;

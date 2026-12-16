@@ -117,6 +117,10 @@ class AppSettings {
   // Email polling
   final int emailPollIntervalMinutes;
 
+  /// Captured messages older than this are deleted automatically (unless
+  /// linked to a reminder). 0 keeps them forever.
+  final int messageRetentionDays;
+
   // Hybrid Analyzer
   final AiProvider aiProvider;
   final String aiApiKey;
@@ -170,6 +174,7 @@ class AppSettings {
     this.startWithWindows = false,
     this.minimizeToTrayOnClose = true,
     this.emailPollIntervalMinutes = 3,
+    this.messageRetentionDays = 90,
     this.aiProvider = AiProvider.disabled,
     this.aiApiKey = '',
     this.aiBaseUrl = '',
@@ -266,6 +271,7 @@ class AppSettings {
     bool? startWithWindows,
     bool? minimizeToTrayOnClose,
     int? emailPollIntervalMinutes,
+    int? messageRetentionDays,
     AiProvider? aiProvider,
     String? aiApiKey,
     String? aiBaseUrl,
@@ -310,6 +316,7 @@ class AppSettings {
           minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
       emailPollIntervalMinutes:
           emailPollIntervalMinutes ?? this.emailPollIntervalMinutes,
+      messageRetentionDays: messageRetentionDays ?? this.messageRetentionDays,
       aiProvider: aiProvider ?? this.aiProvider,
       aiApiKey: aiApiKey ?? this.aiApiKey,
       aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
@@ -352,6 +359,7 @@ class AppSettings {
     'startWithWindows': startWithWindows,
     'minimizeToTrayOnClose': minimizeToTrayOnClose,
     'emailPollIntervalMinutes': emailPollIntervalMinutes,
+    'messageRetentionDays': messageRetentionDays,
     'aiProvider': aiProvider.name,
     'aiApiKey': aiApiKey,
     'aiBaseUrl': aiBaseUrl,
@@ -411,6 +419,8 @@ class AppSettings {
         minimizeToTrayOnClose: map['minimizeToTrayOnClose'] as bool? ?? true,
         emailPollIntervalMinutes:
             (map['emailPollIntervalMinutes'] as num?)?.toInt() ?? 3,
+        messageRetentionDays:
+            (map['messageRetentionDays'] as num?)?.toInt() ?? 90,
         aiProvider: AiProvider.fromId(map['aiProvider'] as String?),
         aiApiKey: map['aiApiKey'] as String? ?? '',
         aiBaseUrl: map['aiBaseUrl'] as String? ?? '',
