@@ -198,23 +198,49 @@ class S {
 
   // Call-Style Alarm & Voice
   String get alarmSection => zh ? '来电提醒与语音播报' : 'Call-Style Alarm & Voice Readout';
+  String get alarmSoundModeLabel => zh ? '提醒响铃与震动模式' : 'Ringtone & Vibration Mode';
+  String get alarmModeRingVibrate => zh ? '响铃 + 震动（强提醒）' : 'Ring & Vibrate (Full Alert)';
+  String get alarmModeVibrateOnly => zh ? '仅震动模式（静音不响铃）' : 'Vibrate Only (No Ringtone)';
+  String get alarmModeRingOnly => zh ? '仅响铃模式（不震动）' : 'Ring Only (No Vibration)';
+  String get alarmModeOff => zh ? '关闭模式（静音无震动，仅全屏弹窗）' : 'Off / Silent (Visual Alert Only)';
+  String get alarmModeOffHint => zh
+      ? '关闭模式下不会自动响铃、震动或自动播报语音，仅展示全屏提醒卡片（可手动点击播报）。'
+      : 'Off mode suppresses ringtone, vibration, and auto speech; only the full-screen reminder card appears.';
   String get voiceReadoutLabel => zh ? '响铃时语音播报任务和备注 (TTS)' : 'Read task & remark aloud during alarm (TTS)';
   String get vibrationLabel => zh ? '响铃震动（Android）' : 'Vibrate while ringing (Android)';
   String get snoozeMinutesLabel => zh ? '默认推迟时间（分钟）' : 'Default Snooze Duration (min)';
 
   // Version & GitHub Update Sync
-  String get updateSection => zh ? '版本更新（同步 GitHub main）' : 'Updates (GitHub main Sync)';
+  String get updateSection => zh ? '版本更新（标准版 / 测试版）' : 'Updates (Stable / Beta Channel)';
   String get updateDesc => zh
-      ? '自动检测 GitHub 仓库最新 Release 与 main 分支提交，有新版时提醒并直链下载安装包。'
-      : 'Checks GitHub Releases and the main branch for newer builds and links directly to the latest installer/APK.';
+      ? '标准版跟踪 GitHub main 正式版；测试版跟踪每次版本推送自动发布的预发布版 (Pre-release)，支持软件内一键下载并覆盖安装。'
+      : 'Stable tracks GitHub main & official Releases; Beta tracks automated Pre-releases pushed on every version update, with 1-click in-app download & install.';
+  String get updateChannelLabel => zh ? '更新通道' : 'Update Channel';
+  String get updateChannelStable => zh ? '标准版 (main)' : 'Stable (main)';
+  String get updateChannelBeta => zh ? '测试版 (最新)' : 'Beta (Latest)';
+  String get trackedSourceLabel => zh ? '当前跟踪目标' : 'Tracking Source';
   String get currentVersionLabel => zh ? '当前版本' : 'Current Version';
   String get latestReleaseLabel => zh ? 'GitHub 最新正式版' : 'Latest GitHub Release';
-  String get latestMainLabel => zh ? 'GitHub main 最新提交' : 'Latest main Commit';
+  String get latestBetaLabel => zh ? 'GitHub 最新测试预发布版' : 'Latest GitHub Pre-release';
+  String get latestMainLabel => zh ? '最新分支提交' : 'Latest Branch Commit';
   String get checkUpdateNow => zh ? '检查 GitHub 更新' : 'Check for Updates';
   String get checkingUpdates => zh ? '正在连接 GitHub 检查...' : 'Checking GitHub...';
-  String get upToDate => zh ? '已是最新版本！' : 'You are up to date!';
+  String get upToDate => zh ? '已是当前通道最新版本！' : 'You are up to date on this channel!';
   String get updateAvailableTitle => zh ? '发现新版本可更新' : 'Update Available';
+  String get installInAppNow => zh ? '应用内立即更新' : 'Update In-App';
+  String get retryInstallUpdate => zh ? '重试应用内更新' : 'Retry In-App Update';
+  String get browserDownload => zh ? '浏览器下载' : 'Browser Download';
   String get downloadUpdate => zh ? '立即下载更新' : 'Download Update';
+  String get downloadingUpdate => zh ? '正在下载更新安装包...' : 'Downloading update package...';
+  String get verifyingUpdate => zh ? '正在校验安装包完整性 (SHA-256)...' : 'Verifying package integrity (SHA-256)...';
+  String get launchingInstaller => zh ? '正在启动系统安装程序...' : 'Launching system installer...';
+  String get installerLaunchedHint => zh
+      ? '已启动系统安装程序！请按提示完成覆盖升级。'
+      : 'System installer launched! Follow the prompt to finish upgrading.';
+  String get installPermissionRequiredHint => zh
+      ? '请在系统设置中开启“允许来自此来源的应用”，返回后将自动继续安装（也可再次点击应用内立即更新，无需重复下载）。'
+      : 'Please enable "Allow from this source" in Android Settings — installation resumes automatically on return (no re-download needed).';
+  String get grantInstallPermission => zh ? '开启安装权限' : 'Allow App Installs';
   String get openReleases => zh ? '打开 GitHub 发布页' : 'Open Releases';
   String get openMainBranch => zh ? '查看 main 分支' : 'View main';
   String get autoCheckUpdatesLabel => zh ? '启动时自动检查 GitHub 更新' : 'Auto-check GitHub for updates on startup';
@@ -223,4 +249,19 @@ class S {
       ? '当前筛选条件隐藏了已捕获的消息，点击下方按钮显示全部。'
       : 'Captured messages are currently hidden by active filters. Tap below to show all.';
   String get regeneratePin => zh ? '随机强 PIN' : 'Random PIN';
+
+  // Voice & Neural TTS Diagnostics
+  String get speechEngineModeLabel => zh ? '语音合成引擎' : 'Speech Synthesis Engine';
+  String get speechSystemMode => zh ? '系统离线语音 (免费)' : 'System Offline TTS (Free)';
+  String get speechNeuralMode => zh ? '神经网络语音 API (OpenAI/兼容)' : 'Neural TTS API (OpenAI/Compatible)';
+  String get testVoiceNow => zh ? '测试语音播报' : 'Test Voice Readout';
+  String get openSystemVoiceSettings => zh ? '安装/配置系统语音包' : 'System Voice Pack Settings';
+  String get ttsBaseUrlLabel => zh ? '语音 API 地址 (如 https://api.openai.com/v1)' : 'TTS API Base URL (OpenAI-compatible)';
+  String get ttsApiKeyLabel => zh ? '语音 API Key（留空自动复用 OpenAI Key）' : 'TTS API Key (optional if OpenAI key set)';
+  String get ttsModelLabel => zh ? '语音模型 (如 tts-1 / gpt-4o-mini-tts)' : 'TTS Model (e.g. tts-1)';
+  String get ttsVoiceLabel => zh ? '音色 (nova / alloy / shimmer)' : 'Voice (nova / alloy / shimmer)';
+  String get voiceDiagTitle => zh ? '本机语音引擎检测' : 'Device Speech Engine Status';
+  String get missingVoiceHint => zh
+      ? '检测到本机可能缺少中文或英文离线语音包，可点击“安装/配置系统语音包”或切换到“神经网络语音 API”。'
+      : 'Chinese or English offline voice pack may be missing on this device. Tap "System Voice Pack Settings" or switch to Neural TTS API.';
 }

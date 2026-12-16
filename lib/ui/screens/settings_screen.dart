@@ -4,6 +4,7 @@ import '../../core/app_info.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/app_settings.dart';
 import '../../services/app_controller.dart';
+import '../../services/app_updater_service.dart';
 
 /// Settings screen for Bilingual Language switching (EN / 简体中文), Theme,
 /// GitHub Update Sync (`main` & Releases), Hybrid AI LLM API configuration,
@@ -24,6 +25,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _vipCtrl;
   late final TextEditingController _boostCtrl;
   late final TextEditingController _muteCtrl;
+  late final TextEditingController _ttsBaseUrlCtrl;
+  late final TextEditingController _ttsApiKeyCtrl;
+  late final TextEditingController _ttsModelCtrl;
+  late final TextEditingController _ttsVoiceCtrl;
 
   bool _testingAi = false;
   String _aiTestMsg = '';
@@ -38,6 +43,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _vipCtrl = TextEditingController(text: st.vipContacts.join(', '));
     _boostCtrl = TextEditingController(text: st.boostKeywords.join(', '));
     _muteCtrl = TextEditingController(text: st.muteKeywords.join(', '));
+    _ttsBaseUrlCtrl = TextEditingController(text: st.ttsApiBaseUrl);
+    _ttsApiKeyCtrl = TextEditingController(text: st.ttsApiKey);
+    _ttsModelCtrl = TextEditingController(text: st.ttsModel);
+    _ttsVoiceCtrl = TextEditingController(text: st.ttsVoice);
   }
 
   @override
@@ -48,6 +57,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _vipCtrl.dispose();
     _boostCtrl.dispose();
     _muteCtrl.dispose();
+    _ttsBaseUrlCtrl.dispose();
+    _ttsApiKeyCtrl.dispose();
+    _ttsModelCtrl.dispose();
+    _ttsVoiceCtrl.dispose();
     super.dispose();
   }
 
@@ -67,6 +80,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         vipContacts: _splitCsv(_vipCtrl.text),
         boostKeywords: _splitCsv(_boostCtrl.text),
         muteKeywords: _splitCsv(_muteCtrl.text),
+        ttsApiBaseUrl: _ttsBaseUrlCtrl.text.trim(),
+        ttsApiKey: _ttsApiKeyCtrl.text.trim(),
+        ttsModel: _ttsModelCtrl.text.trim(),
+        ttsVoice: _ttsVoiceCtrl.text.trim(),
       ),
     );
     if (!mounted) return;
@@ -129,6 +146,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 6),
                   Text(s.updateDesc, style: Theme.of(context).textTheme.bodySmall),
                   const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        s.updateChannelLabel,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      SegmentedButton<UpdateChannel>(
+                        segments: [
+                          ButtonSegment(
+                            value: UpdateChannel.stable,
+                            label: Text(s.updateChannelStable),
+                          ),
+                          ButtonSegment(
+                            value: UpdateChannel.beta,
+                            label: Text(s.updateChannelBeta),
+                          ),
+                        ],
+                        selected: {st.updateChannel},
+                        onSelectionChanged: (set) {
+                          c.updateSettings(
+                            st.copyWith(updateChannel: set.first),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
@@ -146,6 +194,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           '${s.currentVersionLabel}: ${AppInfo.displayVersion}',
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${s.trackedSourceLabel}: ${st.updateChannel == UpdateChannel.beta ? s.updateChannelBeta : s.updateChannelStable}'
+                          '${(upd != null && upd.error == null) ? ' (${upd.trackedRef})' : ''}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                         if (upd != null) ...[
                           const SizedBox(height: 6),
                           if (upd.error != null)
@@ -156,7 +210,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           else ...[
                             if (upd.latestReleaseTag != null)
                               Text(
-                                '${s.latestReleaseLabel}: ${upd.latestReleaseTag}',
+                                '${upd.isBetaBuild ? s.latestBetaLabel : s.latestReleaseLabel}: ${upd.latestReleaseTag}',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             if (upd.shortMainSha.isNotEmpty)
@@ -198,6 +252,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ],
                         ],
+                        if (c.updateProgress.stage != InAppUpdateStage.idle) ...[
+                          const SizedBox(height: 10),
+                          _buildInAppUpdateProgressBox(context, c, s),
+                        ],
                       ],
                     ),
                   ),
@@ -214,7 +272,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     runSpacing: 8,
                     children: [
                       FilledButton.icon(
-                        onPressed: c.isCheckingUpdate
+                        onPressed: (c.isCheckingUpdate || c.isUpdatingInApp)
                             ? null
                             : () => c.checkForUpdates(),
                         icon: c.isCheckingUpdate
@@ -230,7 +288,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               : s.checkUpdateNow,
                         ),
                       ),
-                      if (upd?.hasAnyUpdate ?? false)
+                      if (upd?.canInstallInApp ?? false) ...[
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF10B981),
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: c.isUpdatingInApp
+                              ? null
+                              : () => c.startInAppUpdate(),
+                          icon: c.isUpdatingInApp
+                              ? const SizedBox(
+                                  width: 15,
+                                  height: 15,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.system_update_alt_rounded,
+                                  size: 17,
+                                ),
+                          label: Text(
+                            c.updateProgress.stage == InAppUpdateStage.failed
+                                ? s.retryInstallUpdate
+                                : s.installInAppNow,
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => c.openUpdateDownload(),
+                          icon: const Icon(Icons.download_rounded, size: 16),
+                          label: Text(s.browserDownload),
+                        ),
+                      ] else if (upd?.hasAnyUpdate ?? false)
                         FilledButton.tonalIcon(
                           onPressed: () => c.openUpdateDownload(),
                           icon: const Icon(Icons.download_rounded, size: 17),
@@ -254,7 +345,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // 2. Language & Appearance (Responsive Wrap for narrow mobile screens)
+          // 2. Language & Appearance (Responsive for narrow mobile screens)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -269,14 +360,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    alignment: WrapAlignment.spaceBetween,
-                    children: [
-                      Text(s.languageLabel),
-                      SegmentedButton<String>(
+                  if (isNarrow) ...[
+                    Text(
+                      s.languageLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
                         segments: const [
                           ButtonSegment(value: 'en', label: Text('English')),
                           ButtonSegment(value: 'zh', label: Text('简体中文')),
@@ -286,17 +378,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           st.copyWith(languageCode: set.first),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ] else
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [
+                        Text(s.languageLabel),
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment(value: 'en', label: Text('English')),
+                            ButtonSegment(value: 'zh', label: Text('简体中文')),
+                          ],
+                          selected: {st.languageCode},
+                          onSelectionChanged: (set) => c.updateSettings(
+                            st.copyWith(languageCode: set.first),
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    alignment: WrapAlignment.spaceBetween,
-                    children: [
-                      Text(s.themeLabel),
-                      SegmentedButton<String>(
+                  if (isNarrow) ...[
+                    Text(
+                      s.themeLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
                         segments: [
                           ButtonSegment(value: 'dark', label: Text(s.themeDark)),
                           ButtonSegment(
@@ -308,8 +420,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onSelectionChanged: (set) =>
                             c.updateSettings(st.copyWith(themeMode: set.first)),
                       ),
-                    ],
-                  ),
+                    ),
+                  ] else
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [
+                        Text(s.themeLabel),
+                        SegmentedButton<String>(
+                          segments: [
+                            ButtonSegment(value: 'dark', label: Text(s.themeDark)),
+                            ButtonSegment(
+                                value: 'light', label: Text(s.themeLight)),
+                            ButtonSegment(
+                                value: 'system', label: Text(s.themeSystem)),
+                          ],
+                          selected: {st.themeMode},
+                          onSelectionChanged: (set) =>
+                              c.updateSettings(st.copyWith(themeMode: set.first)),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -560,44 +693,374 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // 5. Call-Style Alarm & Voice Readout
+          // 5. Call-Style Alarm & Voice Readout (System TTS Diagnostics + Optional Neural TTS API)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    s.alarmSection,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                  Row(
+                    children: [
+                      const Icon(Icons.record_voice_over_rounded,
+                          color: Color(0xFF34D399)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.alarmSection,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<AlarmSoundMode>(
+                    isExpanded: true,
+                    initialValue: st.alarmSoundMode,
+                    decoration: InputDecoration(
+                      labelText: s.alarmSoundModeLabel,
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: AlarmSoundMode.ringAndVibrate,
+                        child: Text(
+                          s.alarmModeRingVibrate,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: AlarmSoundMode.vibrateOnly,
+                        child: Text(
+                          s.alarmModeVibrateOnly,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: AlarmSoundMode.ringOnly,
+                        child: Text(
+                          s.alarmModeRingOnly,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: AlarmSoundMode.off,
+                        child: Text(
+                          s.alarmModeOff,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                    onChanged: (mode) {
+                      if (mode != null) {
+                        c.updateSettings(st.copyWith(alarmSoundMode: mode));
+                      }
+                    },
+                  ),
+                  if (st.alarmSoundMode == AlarmSoundMode.off) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      s.alarmModeOffHint,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: const Color(0xFFF59E0B),
+                          ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(s.voiceReadoutLabel),
                     value: st.enableVoiceReadout,
-                    onChanged: (v) =>
-                        c.updateSettings(st.copyWith(enableVoiceReadout: v)),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(s.vibrationLabel),
-                    value: st.enableVibration,
-                    onChanged: (v) =>
-                        c.updateSettings(st.copyWith(enableVibration: v)),
+                    onChanged: st.alarmSoundMode == AlarmSoundMode.off
+                        ? null
+                        : (v) => c.updateSettings(
+                              st.copyWith(enableVoiceReadout: v),
+                            ),
                   ),
                   const SizedBox(height: 8),
-                  FilledButton.tonalIcon(
-                    onPressed: () => c.triggerTestCallAlarm(),
-                    icon: const Icon(Icons.ring_volume_rounded),
-                    label: Text(s.testCallNow),
+
+                  // Device Voice Diagnostics Box
+                  Builder(
+                    builder: (context) {
+                      final diag = c.ttsDiagnostics;
+                      final missing = !diag.hasChineseVoice || !diag.hasEnglishVoice;
+                      return Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest
+                              .withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${s.voiceDiagTitle}: ${diag.engineName.isEmpty ? (zh ? '本机语音引擎' : 'System TTS') : diag.engineName}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    '中文语音: ${diag.hasChineseVoice ? 'OK' : '未检测到'}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: diag.hasChineseVoice
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFFF59E0B),
+                                    ),
+                                  ),
+                                ),
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    'English: ${diag.hasEnglishVoice ? 'OK' : 'Missing'}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: diag.hasEnglishVoice
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFFF59E0B),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (missing && st.speechMode == SpeechMode.system) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                s.missingVoiceHint,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  DropdownButtonFormField<SpeechMode>(
+                    isExpanded: true,
+                    initialValue: st.speechMode,
+                    decoration:
+                        InputDecoration(labelText: s.speechEngineModeLabel),
+                    items: [
+                      DropdownMenuItem(
+                        value: SpeechMode.system,
+                        child: Text(s.speechSystemMode),
+                      ),
+                      DropdownMenuItem(
+                        value: SpeechMode.neural,
+                        child: Text(s.speechNeuralMode),
+                      ),
+                    ],
+                    onChanged: (mode) {
+                      if (mode != null) {
+                        c.updateSettings(st.copyWith(speechMode: mode));
+                      }
+                    },
+                  ),
+
+                  if (st.speechMode == SpeechMode.neural) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _ttsBaseUrlCtrl,
+                      decoration: InputDecoration(labelText: s.ttsBaseUrlLabel),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _ttsApiKeyCtrl,
+                      obscureText: true,
+                      decoration: InputDecoration(labelText: s.ttsApiKeyLabel),
+                    ),
+                    const SizedBox(height: 10),
+                    if (isNarrow) ...[
+                      TextField(
+                        controller: _ttsModelCtrl,
+                        decoration: InputDecoration(labelText: s.ttsModelLabel),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _ttsVoiceCtrl,
+                        decoration: InputDecoration(labelText: s.ttsVoiceLabel),
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _ttsModelCtrl,
+                              decoration:
+                                  InputDecoration(labelText: s.ttsModelLabel),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _ttsVoiceCtrl,
+                              decoration:
+                                  InputDecoration(labelText: s.ttsVoiceLabel),
+                            ),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.tonal(
+                        onPressed: _saveTextFields,
+                        child: Text(s.save),
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () async {
+                          await _saveTextFields();
+                          await c.testVoiceReadout();
+                        },
+                        icon: const Icon(Icons.volume_up_rounded, size: 17),
+                        label: Text(s.testVoiceNow),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => c.triggerTestCallAlarm(),
+                        icon: const Icon(Icons.ring_volume_rounded, size: 17),
+                        label: Text(s.testCallNow),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => c.nativeBridge.openTtsSettings(),
+                        icon: const Icon(Icons.settings_voice_rounded, size: 17),
+                        label: Text(s.openSystemVoiceSettings),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInAppUpdateProgressBox(
+    BuildContext context,
+    AppController c,
+    S s,
+  ) {
+    final prog = c.updateProgress;
+    final stage = prog.stage;
+
+    String statusText;
+    Color accentColor = const Color(0xFF6366F1);
+    IconData icon = Icons.downloading_rounded;
+
+    switch (stage) {
+      case InAppUpdateStage.downloading:
+        final pctStr = prog.fraction != null ? ' ${prog.percent}%' : '';
+        final bytesStr = prog.formattedBytes.isNotEmpty
+            ? ' (${prog.formattedBytes})'
+            : '';
+        statusText = '${s.downloadingUpdate}$pctStr$bytesStr';
+        accentColor = const Color(0xFF6366F1);
+        icon = Icons.downloading_rounded;
+      case InAppUpdateStage.verifying:
+        statusText = s.verifyingUpdate;
+        accentColor = const Color(0xFF0EA5E9);
+        icon = Icons.verified_user_rounded;
+      case InAppUpdateStage.installing:
+        statusText = s.launchingInstaller;
+        accentColor = const Color(0xFF10B981);
+        icon = Icons.install_mobile_rounded;
+      case InAppUpdateStage.permissionRequired:
+        statusText = s.installPermissionRequiredHint;
+        accentColor = const Color(0xFFF59E0B);
+        icon = Icons.security_update_warning_rounded;
+      case InAppUpdateStage.completed:
+        statusText = s.installerLaunchedHint;
+        accentColor = const Color(0xFF10B981);
+        icon = Icons.check_circle_rounded;
+      case InAppUpdateStage.failed:
+        statusText = prog.errorMessage ?? 'Update installation failed';
+        accentColor = const Color(0xFFF43F5E);
+        icon = Icons.error_outline_rounded;
+      case InAppUpdateStage.idle:
+        return const SizedBox.shrink();
+    }
+
+    return Container(
+      key: const Key('in_app_update_progress_box'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: accentColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accentColor.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 17, color: accentColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  statusText,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: accentColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (prog.isBusy) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: stage == InAppUpdateStage.downloading
+                    ? prog.fraction
+                    : null,
+                minHeight: 6,
+                color: accentColor,
+              ),
+            ),
+          ],
+          if (stage == InAppUpdateStage.permissionRequired) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: () => c.openInstallPermissionSettings(),
+                  icon: const Icon(Icons.settings_rounded, size: 15),
+                  label: Text(s.grantInstallPermission),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

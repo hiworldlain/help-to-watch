@@ -6,8 +6,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -19,6 +23,7 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 
 class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
@@ -30,10 +35,21 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     private var myLiveSink: ((Map<String, Any?>) -> Unit)? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var pendingSpeak: Triple<String, String, String>? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var pendingInstallApkPath: String? = null
 
     override fun onResume() {
         super.onResume()
         NativeEventStore.isActivityResumed = true
+        val pendingApk = pendingInstallApkPath
+        if (!pendingApk.isNullOrEmpty() && canInstallPackages()) {
+            pendingInstallApkPath = null
+            val apkFile = File(pendingApk)
+            if (apkFile.exists() && apkFile.isFile) {
+                launchApkInstaller(apkFile)
+            }
+        }
     }
 
     override fun onPause() {
@@ -112,9 +128,21 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                         "notificationListenerEnabled" to isNotificationListenerEnabled(),
                         "postNotificationsGranted" to isPostNotificationsGranted(),
                         "exactAlarmGranted" to isExactAlarmGranted(),
-                        "batteryOptimizationIgnored" to isBatteryOptimizationIgnored()
+                        "batteryOptimizationIgnored" to isBatteryOptimizationIgnored(),
+                        "canInstallPackages" to canInstallPackages()
                     )
                 )
+            }
+
+            "getTtsDiagnostics" -> {
+                result.success(collectTtsDiagnostics())
+            }
+
+            "openTtsSettings" -> {
+                val opened = tryStartActivity(Intent("com.android.settings.TTS_SETTINGS")) ||
+                    tryStartActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) ||
+                    tryStartActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                result.success(opened)
             }
 
             "drainPendingEvents" -> {
@@ -128,10 +156,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             }
 
             "openNotificationListenerSettings" -> {
-                val i = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(i)
+                tryStartActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 result.success(true)
             }
 
@@ -146,22 +171,18 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val i = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                         data = Uri.parse("package:$packageName")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    startActivity(i)
+                    tryStartActivity(i)
                 }
                 result.success(true)
             }
 
             "requestIgnoreBatteryOptimizations" -> {
-                try {
-                    val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                        data = Uri.parse("package:$packageName")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    startActivity(i)
-                } catch (_: Throwable) {
-                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                if (!tryStartActivity(i)) {
+                    tryStartActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 }
                 result.success(true)
             }
@@ -173,10 +194,13 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     put("remark", call.argument<String>("remark") ?: "")
                     put("originalMessage", call.argument<String>("originalMessage") ?: "")
                     put("eventTimeText", call.argument<String>("eventTimeText") ?: "")
+                    put("spokenText", call.argument<String>("spokenText") ?: "")
+                    put("spokenLang", call.argument<String>("spokenLang") ?: "en")
                     put("sourceLabel", call.argument<String>("sourceLabel") ?: "")
                     put("sender", call.argument<String>("sender") ?: "")
                     put("triggerAtMs", (call.argument<Number>("triggerAtMs") ?: 0L).toLong())
                     put("isCallStyle", call.argument<Boolean>("isCallStyle") ?: true)
+                    put("playRingtone", call.argument<Boolean>("playRingtone") ?: true)
                     put("speakAloud", call.argument<Boolean>("speakAloud") ?: true)
                     put("vibrate", call.argument<Boolean>("vibrate") ?: true)
                     put("languageCode", call.argument<String>("languageCode") ?: "en")
@@ -200,8 +224,12 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     put("remark", call.argument<String>("remark") ?: "")
                     put("originalMessage", call.argument<String>("originalMessage") ?: "")
                     put("eventTimeText", call.argument<String>("eventTimeText") ?: "")
+                    put("spokenText", call.argument<String>("spokenText") ?: "")
+                    put("spokenLang", call.argument<String>("spokenLang") ?: "en")
+                    put("neuralAudioPath", call.argument<String>("neuralAudioPath") ?: "")
                     put("sourceLabel", call.argument<String>("sourceLabel") ?: "Message")
                     put("sender", call.argument<String>("sender") ?: "")
+                    put("playRingtone", call.argument<Boolean>("playRingtone") ?: true)
                     put("speakAloud", call.argument<Boolean>("speakAloud") ?: true)
                     put("vibrate", call.argument<Boolean>("vibrate") ?: true)
                     put("languageCode", call.argument<String>("languageCode") ?: "en")
@@ -215,6 +243,11 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
             "stopCallAlert" -> {
                 tts?.stop()
+                try {
+                    mediaPlayer?.stop()
+                    mediaPlayer?.release()
+                    mediaPlayer = null
+                } catch (_: Throwable) {}
                 result.success(true)
             }
 
@@ -229,28 +262,61 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             "speakText" -> {
                 val text = call.argument<String>("text") ?: ""
                 val lang = call.argument<String>("languageCode") ?: "en"
-                if (ttsReady && text.isNotEmpty()) {
-                    tts?.language = if (lang == "zh") Locale.SIMPLIFIED_CHINESE else Locale.US
-                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "htw_speak")
-                }
+                val audioPath = call.argument<String>("audioFilePath") ?: ""
+                speakNow(text, lang, audioPath)
                 result.success(true)
             }
 
             "openUrl" -> {
                 val url = call.argument<String>("url")?.trim() ?: ""
                 if (url.startsWith("http://") || url.startsWith("https://")) {
-                    try {
-                        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(browserIntent)
-                        result.success(true)
-                    } catch (_: Throwable) {
-                        result.success(false)
-                    }
+                    val ok = tryStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    result.success(ok)
                 } else {
                     result.success(false)
                 }
+            }
+
+            "installUpdate" -> {
+                val rawPath = call.argument<String>("filePath")?.trim() ?: ""
+                val apkFile = if (rawPath.isNotEmpty()) File(rawPath) else null
+                if (apkFile == null || !apkFile.exists() || !apkFile.isFile ||
+                    !apkFile.name.lowercase(Locale.ROOT).endsWith(".apk")
+                ) {
+                    result.success(
+                        mapOf(
+                            "status" to "error",
+                            "message" to "Downloaded APK file not found or invalid"
+                        )
+                    )
+                    return
+                }
+                if (!canInstallPackages()) {
+                    pendingInstallApkPath = apkFile.absolutePath
+                    openUnknownAppSourcesSettings()
+                    result.success(
+                        mapOf(
+                            "status" to "permission_required",
+                            "message" to "Please allow installing apps from this source"
+                        )
+                    )
+                    return
+                }
+                val ok = launchApkInstaller(apkFile)
+                if (ok) {
+                    result.success(mapOf("status" to "launched"))
+                } else {
+                    result.success(
+                        mapOf(
+                            "status" to "error",
+                            "message" to "Failed to launch Android PackageInstaller"
+                        )
+                    )
+                }
+            }
+
+            "openInstallPermissionSettings" -> {
+                result.success(openUnknownAppSourcesSettings())
             }
 
             "clearNotificationDedupe" -> {
@@ -270,6 +336,114 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
             else -> result.notImplemented()
         }
+    }
+
+    private fun tryStartActivity(intent: Intent): Boolean {
+        return try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun speakNow(text: String, desiredLang: String, audioPath: String) {
+        if (audioPath.isNotEmpty() && File(audioPath).exists()) {
+            try {
+                mediaPlayer?.release()
+                mediaPlayer = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    setDataSource(audioPath)
+                    prepare()
+                    start()
+                }
+                return
+            } catch (_: Throwable) {}
+        }
+
+        if (text.isBlank()) return
+        if (!ttsReady) {
+            pendingSpeak = Triple(text, desiredLang, audioPath)
+            if (tts == null) {
+                tts = TextToSpeech(applicationContext, this)
+            }
+            return
+        }
+        val engine = tts ?: return
+
+        engine.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        val lang = if (Regex("[\\u4e00-\\u9fff]").containsMatchIn(text)) "zh" else desiredLang
+        val candidates = if (lang == "zh") {
+            listOf(Locale.SIMPLIFIED_CHINESE, Locale.CHINA, Locale.CHINESE, Locale.getDefault(), Locale.US)
+        } else {
+            listOf(Locale.US, Locale.ENGLISH, Locale.getDefault(), Locale.SIMPLIFIED_CHINESE)
+        }
+        for (loc in candidates) {
+            val status = try {
+                engine.setLanguage(loc)
+            } catch (_: Throwable) {
+                TextToSpeech.LANG_NOT_SUPPORTED
+            }
+            if (status != TextToSpeech.LANG_MISSING_DATA && status != TextToSpeech.LANG_NOT_SUPPORTED) {
+                break
+            }
+        }
+        val params = Bundle().apply {
+            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        }
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "htw_speak")
+    }
+
+    private fun collectTtsDiagnostics(): Map<String, Any?> {
+        val engine = tts
+        if (engine == null || !ttsReady) {
+            return mapOf(
+                "available" to false,
+                "engineName" to "Initializing / Unavailable",
+                "hasChineseVoice" to false,
+                "hasEnglishVoice" to false,
+                "installedVoiceCount" to 0,
+                "details" to "Android TTS engine not ready"
+            )
+        }
+        val defaultEngine = engine.defaultEngine ?: "Android TTS"
+        val zhAvail = try {
+            val s = engine.isLanguageAvailable(Locale.SIMPLIFIED_CHINESE)
+            s >= TextToSpeech.LANG_AVAILABLE
+        } catch (_: Throwable) {
+            false
+        }
+        val enAvail = try {
+            val s = engine.isLanguageAvailable(Locale.US)
+            s >= TextToSpeech.LANG_AVAILABLE
+        } catch (_: Throwable) {
+            false
+        }
+        val voiceCount = try {
+            engine.voices?.size ?: (engine.availableLanguages?.size ?: 0)
+        } catch (_: Throwable) {
+            0
+        }
+        return mapOf(
+            "available" to (zhAvail || enAvail || voiceCount > 0),
+            "engineName" to defaultEngine,
+            "hasChineseVoice" to zhAvail,
+            "hasEnglishVoice" to enAvail,
+            "installedVoiceCount" to voiceCount,
+            "details" to "$defaultEngine (voices: $voiceCount)"
+        )
     }
 
     private fun isNotificationListenerEnabled(): Boolean {
@@ -300,13 +474,57 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         return pm.isIgnoringBatteryOptimizations(packageName)
     }
 
+    private fun canInstallPackages(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    private fun openUnknownAppSourcesSettings(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val specific = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            )
+            if (tryStartActivity(specific)) return true
+            return tryStartActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
+        }
+        return true
+    }
+
+    private fun launchApkInstaller(apkFile: File): Boolean {
+        return try {
+            val apkUri = UpdateFileProvider.uriForFile(applicationContext, apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(installIntent)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     override fun onInit(status: Int) {
         ttsReady = (status == TextToSpeech.SUCCESS)
+        val queued = pendingSpeak
+        pendingSpeak = null
+        if (ttsReady && queued != null) {
+            speakNow(queued.first, queued.second, queued.third)
+        }
     }
 
     override fun onDestroy() {
         NativeEventStore.clearLiveSinkIfMatches(myLiveSink)
         myLiveSink = null
+        try {
+            mediaPlayer?.release()
+            mediaPlayer = null
+        } catch (_: Throwable) {}
         tts?.shutdown()
         super.onDestroy()
     }

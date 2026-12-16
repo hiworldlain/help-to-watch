@@ -9,14 +9,19 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
@@ -26,34 +31,57 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 
 /**
  * 100% solid opaque full-screen lock-screen Incoming Call style Reminder Alarm screen.
- * Displays the exact extracted source, sender, event time, task title, remark, and original message,
- * while playing system ringtone audio, vibrating, and reading the extracted content aloud via TTS.
+ * Coordinates Ringtone -> Pause -> Voice Readout (on USAGE_ALARM at full volume) -> Resume Ringtone,
+ * supporting both optional Neural TTS WAV audio and auto-locale Android TextToSpeech.
  */
 class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 
+    private val handler = Handler(Looper.getMainLooper())
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private var tts: TextToSpeech? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var ttsReady: Boolean = false
+    private var isStopped: Boolean = false
+    private var isSpeakingNow: Boolean = false
+    private var pendingManualSpeak: Boolean = false
+    private var voiceStatusView: TextView? = null
 
     private var taskId: String = ""
     private var titleText: String = "Help to Watch Reminder"
     private var remarkText: String = ""
     private var originalMessageText: String = ""
     private var eventTimeText: String = ""
+    private var spokenText: String = ""
+    private var spokenLang: String = "en"
+    private var neuralAudioPath: String = ""
     private var sourceLabel: String = "Message"
     private var senderText: String = ""
+    private var playRingtone: Boolean = true
     private var speakAloud: Boolean = true
     private var vibrateEnabled: Boolean = true
     private var languageCode: String = "en"
 
+    private val triggerSpeechRunnable = Runnable {
+        if (!isStopped && speakAloud) {
+            speakExtractedContentNow()
+        }
+    }
+
+    private val resumeRingRunnable = Runnable {
+        if (!isStopped && !isSpeakingNow && playRingtone) {
+            startRingtoneAudioOnly()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Wake and display completely opaque above lock screen
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -76,9 +104,18 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 
         parsePayload(intent)
         buildUi()
-        startRinging()
+        if (playRingtone) {
+            startRingtoneAudioOnly()
+        }
+        startVibration()
+
         if (speakAloud) {
-            tts = TextToSpeech(this, this)
+            val delayMs = if (playRingtone) 1800L else 350L
+            if (neuralAudioPath.isNotEmpty() && File(neuralAudioPath).exists()) {
+                handler.postDelayed(triggerSpeechRunnable, delayMs)
+            } else {
+                tts = TextToSpeech(this, this)
+            }
         }
     }
 
@@ -100,11 +137,50 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         remarkText = obj.optString("remark", "")
         originalMessageText = obj.optString("originalMessage", "")
         eventTimeText = obj.optString("eventTimeText", "")
+        spokenText = obj.optString("spokenText", "")
+        spokenLang = obj.optString("spokenLang", "")
+        neuralAudioPath = obj.optString("neuralAudioPath", "")
         sourceLabel = obj.optString("sourceLabel", "Message")
         senderText = obj.optString("sender", "")
+        playRingtone = obj.optBoolean("playRingtone", true)
         speakAloud = obj.optBoolean("speakAloud", true)
         vibrateEnabled = obj.optBoolean("vibrate", true)
         languageCode = obj.optString("languageCode", "en")
+    }
+
+    private fun buildEffectiveSpokenText(): Pair<String, String> {
+        val text = if (spokenText.isNotBlank()) {
+            spokenText.trim()
+        } else {
+            val parts = mutableListOf<String>()
+            val hasCjk = Regex("[\\u4e00-\\u9fff]").containsMatchIn("$titleText $remarkText $originalMessageText")
+            val zh = if (spokenLang.isNotEmpty()) spokenLang == "zh" else (hasCjk || languageCode == "zh")
+            if (zh) {
+                parts.add("重要日程来电提醒，$titleText")
+                if (eventTimeText.isNotEmpty()) parts.add("时间：$eventTimeText")
+                if (remarkText.isNotEmpty()) parts.add("备注：$remarkText")
+                if (originalMessageText.isNotEmpty() && !remarkText.contains(originalMessageText)) {
+                    parts.add("原消息内容：$originalMessageText")
+                }
+                parts.joinToString("。")
+            } else {
+                parts.add("Important reminder call: $titleText")
+                if (eventTimeText.isNotEmpty()) parts.add("Time: $eventTimeText")
+                if (remarkText.isNotEmpty()) parts.add("Remark: $remarkText")
+                if (originalMessageText.isNotEmpty() && !remarkText.contains(originalMessageText)) {
+                    parts.add("Original message: $originalMessageText")
+                }
+                parts.joinToString(". ")
+            }
+        }
+        val detectedLang = if (spokenLang.isNotBlank()) {
+            spokenLang
+        } else if (Regex("[\\u4e00-\\u9fff]").containsMatchIn(text)) {
+            "zh"
+        } else {
+            "en"
+        }
+        return Pair(text, detectedLang)
     }
 
     private fun dp(v: Int): Int = TypedValue.applyDimension(
@@ -123,7 +199,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
             )
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(22), dp(48), dp(22), dp(34))
+            setPadding(dp(22), dp(44), dp(22), dp(30))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
@@ -157,7 +233,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(16)
+                topMargin = dp(14)
             }
         }
         root.addView(badgeView)
@@ -190,8 +266,8 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 0,
                 1f
             ).apply {
-                topMargin = dp(20)
-                bottomMargin = dp(18)
+                topMargin = dp(18)
+                bottomMargin = dp(14)
             }
         }
         val contentBox = LinearLayout(this).apply {
@@ -202,7 +278,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         val titleView = TextView(this).apply {
             text = titleText
             setTextColor(Color.WHITE)
-            textSize = 24f
+            textSize = 23f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
@@ -223,7 +299,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    topMargin = dp(18)
+                    topMargin = dp(16)
                 }
             }
             contentBox.addView(remarkCard)
@@ -244,11 +320,53 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    topMargin = dp(12)
+                    topMargin = dp(10)
                 }
             }
             contentBox.addView(originalCard)
         }
+
+        val speakNowBtn = Button(this).apply {
+            text = if (zh) "语音播报提取内容" else "Read Message Aloud"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#E0E7FF"))
+            textSize = 14f
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1E293B"))
+                cornerRadius = dp(999).toFloat()
+                setStroke(dp(1), Color.parseColor("#4F46E5"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(14)
+            }
+            setOnClickListener {
+                speakExtractedContentNow()
+            }
+        }
+        contentBox.addView(speakNowBtn)
+
+        val statusView = TextView(this).apply {
+            text = if (speakAloud) {
+                if (zh) "准备播报提取的备注与原消息..." else "Preparing voice readout..."
+            } else {
+                ""
+            }
+            setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 12f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(8)
+            }
+        }
+        voiceStatusView = statusView
+        contentBox.addView(statusView)
 
         contentScroll.addView(contentBox)
         root.addView(contentScroll)
@@ -261,7 +379,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(16)
+                bottomMargin = dp(14)
             }
         }
 
@@ -319,6 +437,15 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         setContentView(root)
     }
 
+    private fun updateVoiceStatus(msg: String, isWarning: Boolean = false) {
+        runOnUiThread {
+            voiceStatusView?.text = msg
+            voiceStatusView?.setTextColor(
+                if (isWarning) Color.parseColor("#FBBF24") else Color.parseColor("#94A3B8")
+            )
+        }
+    }
+
     private fun makePillButton(text: String, bgColor: Int, onClick: () -> Unit): Button {
         return Button(this).apply {
             this.text = text
@@ -340,7 +467,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun dispatchAction(action: String, minutes: Int? = null) {
-        stopRinging()
+        stopAllAudio()
         if (taskId.isNotEmpty()) {
             val map = mutableMapOf<String, Any?>(
                 "type" to "alarm_action",
@@ -352,8 +479,10 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun startRinging() {
+    private fun startRingtoneAudioOnly() {
+        if (isStopped || !playRingtone) return
         try {
+            ringtone?.stop()
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ringtone = RingtoneManager.getRingtone(applicationContext, uri)?.apply {
@@ -367,23 +496,219 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 play()
             }
         } catch (_: Throwable) {}
+    }
 
-        if (vibrateEnabled) {
+    private fun pauseRingtoneAudioOnly() {
+        try {
+            ringtone?.stop()
+        } catch (_: Throwable) {}
+    }
+
+    private fun startVibration() {
+        if (!vibrateEnabled) return
+        try {
+            vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }
+            val pattern = longArrayOf(0, 650, 450, 650, 1000)
+            vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
+        } catch (_: Throwable) {}
+    }
+
+    /**
+     * Pauses ringtone cleanly, plays Neural TTS WAV (if available) or Android TextToSpeech on USAGE_ALARM,
+     * and resumes ringing after speech finishes (only when playRingtone is enabled).
+     */
+    private fun speakExtractedContentNow() {
+        if (isStopped) return
+        val zh = languageCode == "zh"
+        handler.removeCallbacks(triggerSpeechRunnable)
+        handler.removeCallbacks(resumeRingRunnable)
+        pauseRingtoneAudioOnly()
+        isSpeakingNow = true
+
+        // 1. Prefer pre-synthesized Neural TTS WAV file if present
+        if (neuralAudioPath.isNotEmpty() && File(neuralAudioPath).exists()) {
             try {
-                vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-                    vm.defaultVibrator
-                } else {
-                    @Suppress("DEPRECATION")
-                    getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                updateVoiceStatus(if (zh) "正在播放神经语音播报..." else "Playing neural voice readout...")
+                mediaPlayer?.release()
+                mediaPlayer = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    setDataSource(neuralAudioPath)
+                    setOnCompletionListener {
+                        isSpeakingNow = false
+                        updateVoiceStatus(if (zh) "语音播报完成（可点击重播）" else "Voice readout complete (tap to replay)")
+                        if (!isStopped && playRingtone) {
+                            handler.postDelayed(resumeRingRunnable, 1200L)
+                        }
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        isSpeakingNow = false
+                        speakViaAndroidTts()
+                        true
+                    }
+                    prepare()
+                    start()
                 }
-                val pattern = longArrayOf(0, 700, 400, 700, 900)
-                vibrator?.vibrate(VibrationEffect.createWaveform(pattern, 0))
-            } catch (_: Throwable) {}
+                return
+            } catch (_: Throwable) {
+                isSpeakingNow = false
+            }
+        }
+
+        // 2. Fallback to Android TextToSpeech on USAGE_ALARM
+        speakViaAndroidTts()
+    }
+
+    private fun speakViaAndroidTts() {
+        if (isStopped) return
+        val zh = languageCode == "zh"
+        if (!ttsReady) {
+            pendingManualSpeak = true
+            updateVoiceStatus(if (zh) "正在初始化本机语音引擎..." else "Initializing device TTS engine...")
+            if (tts == null) {
+                tts = TextToSpeech(this, this)
+            }
+            return
+        }
+        val engine = tts ?: return
+        val (textToRead, lang) = buildEffectiveSpokenText()
+        if (textToRead.isBlank()) {
+            isSpeakingNow = false
+            if (playRingtone) handler.postDelayed(resumeRingRunnable, 800L)
+            return
+        }
+
+        engine.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        val matched = selectBestTtsLanguage(engine, lang)
+        if (!matched && lang == "zh") {
+            isSpeakingNow = false
+            updateVoiceStatus(
+                if (zh) {
+                    "本机缺少中文语音包！请在设置中点击「系统语音包设置」下载，或开启神经语音 API"
+                } else {
+                    "Chinese voice pack missing on device. Install in Settings -> System Voice Pack or enable Neural TTS."
+                },
+                isWarning = true
+            )
+            if (playRingtone) handler.postDelayed(resumeRingRunnable, 900L)
+            return
+        }
+
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                updateVoiceStatus(if (zh) "正在语音播报提取的备注与消息..." else "Reading extracted remark & message aloud...")
+            }
+
+            override fun onDone(utteranceId: String?) {
+                isSpeakingNow = false
+                updateVoiceStatus(if (zh) "语音播报完成（可点击重播）" else "Voice readout complete (tap to replay)")
+                if (!isStopped && playRingtone) {
+                    handler.postDelayed(resumeRingRunnable, 1200L)
+                }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                isSpeakingNow = false
+                updateVoiceStatus(
+                    if (zh) "语音播报出错，请检查系统语音包设置或切换神经语音 API" else "TTS error. Check system voice pack or Neural TTS.",
+                    isWarning = true
+                )
+                if (!isStopped && playRingtone) {
+                    handler.postDelayed(resumeRingRunnable, 1000L)
+                }
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                isSpeakingNow = false
+                updateVoiceStatus(
+                    if (zh) "语音播报出错 ($errorCode)，请检查系统语音包或开启神经语音 API" else "TTS error ($errorCode). Check voice pack or Neural TTS.",
+                    isWarning = true
+                )
+                if (!isStopped && playRingtone) {
+                    handler.postDelayed(resumeRingRunnable, 1000L)
+                }
+            }
+        })
+
+        val params = Bundle().apply {
+            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        }
+        isSpeakingNow = true
+        val res = engine.speak(textToRead, TextToSpeech.QUEUE_FLUSH, params, "htw_call_tts")
+        if (res != TextToSpeech.SUCCESS) {
+            isSpeakingNow = false
+            updateVoiceStatus(
+                if (zh) "本机语音引擎未就绪，请检查系统语音包或开启神经语音" else "Device TTS engine unavailable. Check voice settings.",
+                isWarning = true
+            )
+            if (playRingtone) handler.postDelayed(resumeRingRunnable, 1000L)
         }
     }
 
-    private fun stopRinging() {
+    /**
+     * Selects the closest available locale for [desiredLang].
+     * Returns true if a voice matching [desiredLang] (zh or en) was found and activated.
+     */
+    private fun selectBestTtsLanguage(engine: TextToSpeech, desiredLang: String): Boolean {
+        val primaryCandidates = if (desiredLang == "zh") {
+            listOf(Locale.SIMPLIFIED_CHINESE, Locale.CHINA, Locale.CHINESE, Locale.TAIWAN)
+        } else {
+            listOf(Locale.US, Locale.ENGLISH, Locale.UK)
+        }
+        for (loc in primaryCandidates) {
+            val status = try {
+                engine.setLanguage(loc)
+            } catch (_: Throwable) {
+                TextToSpeech.LANG_NOT_SUPPORTED
+            }
+            if (status != TextToSpeech.LANG_MISSING_DATA && status != TextToSpeech.LANG_NOT_SUPPORTED) {
+                return true
+            }
+        }
+        try {
+            val available = engine.availableLanguages
+            val match = available?.firstOrNull { it.language.equals(desiredLang, ignoreCase = true) }
+            if (match != null) {
+                val status = engine.setLanguage(match)
+                if (status != TextToSpeech.LANG_MISSING_DATA && status != TextToSpeech.LANG_NOT_SUPPORTED) {
+                    return true
+                }
+            }
+        } catch (_: Throwable) {}
+
+        // Fallback to device default only if it doesn't fail
+        try {
+            val status = engine.setLanguage(Locale.getDefault())
+            if (status != TextToSpeech.LANG_MISSING_DATA && status != TextToSpeech.LANG_NOT_SUPPORTED) {
+                return Locale.getDefault().language.equals(desiredLang, ignoreCase = true)
+            }
+        } catch (_: Throwable) {}
+        return false
+    }
+
+    private fun stopAllAudio() {
+        isStopped = true
+        isSpeakingNow = false
+        pendingManualSpeak = false
+        handler.removeCallbacks(triggerSpeechRunnable)
+        handler.removeCallbacks(resumeRingRunnable)
         try {
             ringtone?.stop()
         } catch (_: Throwable) {}
@@ -391,8 +716,14 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
             vibrator?.cancel()
         } catch (_: Throwable) {}
         try {
+            mediaPlayer?.stop()
+            mediaPlayer?.release()
+            mediaPlayer = null
+        } catch (_: Throwable) {}
+        try {
             tts?.stop()
             tts?.shutdown()
+            tts = null
         } catch (_: Throwable) {}
         try {
             if (taskId.isNotEmpty()) {
@@ -403,21 +734,29 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS && speakAloud) {
-            val locale = if (languageCode == "zh") Locale.SIMPLIFIED_CHINESE else Locale.US
-            tts?.language = locale
-            val details = if (remarkText.isNotEmpty()) remarkText else originalMessageText
-            val spoken = if (languageCode == "zh") {
-                "重要日程来电提醒，$titleText。$details"
-            } else {
-                "Important reminder call: $titleText. $details"
+        ttsReady = (status == TextToSpeech.SUCCESS)
+        if (ttsReady && !isStopped) {
+            if (pendingManualSpeak) {
+                pendingManualSpeak = false
+                speakViaAndroidTts()
+            } else if (speakAloud) {
+                val delayMs = if (playRingtone) 1600L else 250L
+                handler.postDelayed(triggerSpeechRunnable, delayMs)
             }
-            tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "htw_call_tts")
+        } else if (!isStopped) {
+            val zh = languageCode == "zh"
+            isSpeakingNow = false
+            pendingManualSpeak = false
+            updateVoiceStatus(
+                if (zh) "系统语音引擎初始化失败，请在设置中检查语音包或配置神经语音 API" else "Device TTS failed to initialize. Check system voice settings or Neural TTS.",
+                isWarning = true
+            )
+            if (playRingtone) handler.postDelayed(resumeRingRunnable, 400L)
         }
     }
 
     override fun onDestroy() {
-        stopRinging()
+        stopAllAudio()
         super.onDestroy()
     }
 }
