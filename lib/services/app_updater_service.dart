@@ -102,7 +102,9 @@ class AppUpdaterService {
     required String fileName,
     String? targetTag,
     String? expectedSha256,
+    String? sha256SumsUrl,
     bool checkRemoteSha256 = true,
+    bool requireSha256 = true,
     void Function(InAppUpdateProgress progress)? onProgress,
   }) async {
     final safeName = sanitizeFileName(fileName);
@@ -118,7 +120,16 @@ class AppUpdaterService {
     // Resolve optional remote SHA-256 checksum from sibling SHA256SUMS.txt
     String? resolvedSha256 = expectedSha256?.trim().toLowerCase();
     if ((resolvedSha256 == null || resolvedSha256.isEmpty) && checkRemoteSha256) {
-      resolvedSha256 = await _tryFetchRemoteSha256(downloadUrl, safeName);
+      final sumsUrl = sha256SumsUrl ?? deriveSha256SumsUrl(downloadUrl);
+      if (sumsUrl != null) {
+        resolvedSha256 = await _tryFetchRemoteSha256(sumsUrl, safeName);
+      }
+    }
+    // Never install a file that can't be checked.
+    if ((resolvedSha256 == null || resolvedSha256.isEmpty) && requireSha256) {
+      throw const UpdateDownloadException(
+        'No SHA-256 checksum could be found for this update, so it was not installed. Download it from the release page instead.',
+      );
     }
 
     // Reuse already-downloaded verified package if present (e.g. after Android permission grant)
@@ -254,11 +265,9 @@ class AppUpdaterService {
   }
 
   Future<String?> _tryFetchRemoteSha256(
-    String downloadUrl,
+    String sumsUrl,
     String fileName,
   ) async {
-    final sumsUrl = deriveSha256SumsUrl(downloadUrl);
-    if (sumsUrl == null) return null;
     try {
       final resp = await _client
           .get(

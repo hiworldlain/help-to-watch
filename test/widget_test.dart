@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -275,15 +277,35 @@ void main() {
     ]);
     final mockHttp = MockClient((req) async {
       final path = req.url.path;
-      if (path.endsWith('/releases.atom')) {
+      if (req.url.host == 'api.github.com' && path.endsWith('/releases')) {
+        const tag = 'v1.3.0-beta.25';
+        const base =
+            'https://github.com/hiworldlain/help-to-watch/releases/download/$tag';
         return http.Response(
-          '''<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <entry>
-    <link rel="alternate" href="https://github.com/hiworldlain/help-to-watch/releases/tag/v1.3.0-beta.25"/>
-    <title>Help to Watch v1.3.0-beta.25</title>
-  </entry>
-</feed>''',
+          jsonEncode([
+            {
+              'tag_name': tag,
+              'prerelease': true,
+              'html_url':
+                  'https://github.com/hiworldlain/help-to-watch/releases/tag/$tag',
+              'assets': [
+                {
+                  'name': 'HelpToWatch-$tag-android.apk',
+                  'browser_download_url': '$base/HelpToWatch-$tag-android.apk',
+                },
+                {
+                  'name': 'SHA256SUMS.txt',
+                  'browser_download_url': '$base/SHA256SUMS.txt',
+                },
+              ],
+            },
+          ]),
+          200,
+        );
+      }
+      if (path.endsWith('/SHA256SUMS.txt')) {
+        return http.Response(
+          '${sha256.convert(apkBytes)}  HelpToWatch-v1.3.0-beta.25-android.apk\n',
           200,
         );
       }
@@ -318,11 +340,11 @@ void main() {
     expect(find.textContaining('v1.3.0-beta.25'), findsOneWidget);
     expect(find.text('Update In-App'), findsOneWidget);
 
-    // Open Settings tab -> verify both Update In-App and Browser Download render cleanly at 360px
+    // Open Settings tab -> one Update In-App button plus a link to the release page
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Update In-App'), findsNWidgets(2)); // Banner + Settings card
-    expect(find.text('Browser Download'), findsOneWidget);
+    expect(find.text('Browser Download'), findsNothing);
 
     // Trigger 1-click In-App Update (run real dart:io file stream inside tester.runAsync)
     bridge.nextStatus = NativeInstallStatus.permissionRequired;
@@ -335,7 +357,6 @@ void main() {
     await tester.tap(find.text('中文'));
     await tester.pumpAndSettle();
     expect(find.text('应用内立即更新'), findsNWidgets(2));
-    expect(find.text('浏览器下载'), findsOneWidget);
     expect(find.text('开启安装权限'), findsOneWidget);
 
     bridge.nextStatus = NativeInstallStatus.launched;
@@ -367,13 +388,11 @@ class _WidgetTestUpdateService extends UpdateService {
   Future<UpdateCheckResult> checkGitHub({
     UpdateChannel channel = UpdateChannel.stable,
     String? currentVersionOverride,
-    String? currentShaOverride,
     String? platformOverride,
   }) {
     return super.checkGitHub(
       channel: channel,
       currentVersionOverride: currentVersionOverride ?? '1.3.0-beta.24',
-      currentShaOverride: currentShaOverride ?? '1111111',
       platformOverride: platformOverride ?? 'android',
     );
   }

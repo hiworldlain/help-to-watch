@@ -12,11 +12,9 @@ class AppInfo {
 
   static const String repoOwner = 'hiworldlain';
   static const String repoName = 'help-to-watch';
-  static const String defaultBranch = 'main';
 
   static const String repoUrl = 'https://github.com/$repoOwner/$repoName';
   static const String releasesUrl = '$repoUrl/releases/latest';
-  static const String mainBranchUrl = '$repoUrl/tree/$defaultBranch';
 
   static String get shortSha =>
       gitSha.length >= 7 ? gitSha.substring(0, 7) : gitSha;

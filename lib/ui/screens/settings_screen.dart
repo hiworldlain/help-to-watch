@@ -196,8 +196,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${s.trackedSourceLabel}: ${st.updateChannel == UpdateChannel.beta ? s.updateChannelBeta : s.updateChannelStable}'
-                          '${(upd != null && upd.error == null) ? ' (${upd.trackedRef})' : ''}',
+                          '${s.trackedSourceLabel}: ${st.updateChannel == UpdateChannel.beta ? s.updateChannelBeta : s.updateChannelStable}',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         if (upd != null) ...[
@@ -211,14 +210,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             if (upd.latestReleaseTag != null)
                               Text(
                                 '${upd.isBetaBuild ? s.latestBetaLabel : s.latestReleaseLabel}: ${upd.latestReleaseTag}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            if (upd.shortMainSha.isNotEmpty)
-                              Text(
-                                '${s.latestMainLabel}: ${upd.shortMainSha}'
-                                '${(upd.latestMainMessage ?? '').isNotEmpty ? ' — ${upd.latestMainMessage}' : ''}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             const SizedBox(height: 6),
@@ -316,27 +307,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 : s.installInAppNow,
                           ),
                         ),
-                        OutlinedButton.icon(
-                          onPressed: () => c.openUpdateDownload(),
-                          icon: const Icon(Icons.download_rounded, size: 16),
-                          label: Text(s.browserDownload),
-                        ),
                       ] else if (upd?.hasAnyUpdate ?? false)
                         FilledButton.tonalIcon(
                           onPressed: () => c.openUpdateDownload(),
                           icon: const Icon(Icons.download_rounded, size: 17),
                           label: Text(s.downloadUpdate),
                         ),
-                      OutlinedButton.icon(
-                        onPressed: () => c.openReleasePage(),
-                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                        label: Text(s.openReleases),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => c.openMainBranch(),
-                        icon: const Icon(Icons.code_rounded, size: 16),
-                        label: Text(s.openMainBranch),
-                      ),
+                      if (upd?.hasAnyUpdate ?? false)
+                        OutlinedButton.icon(
+                          onPressed: () => c.openReleasePage(),
+                          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                          label: Text(s.openReleases),
+                        ),
                     ],
                   ),
                 ],

@@ -16,7 +16,7 @@ Grab the latest Stable or Beta Pre-release builds directly from [**GitHub Releas
 | **Windows x64 (Portable)** | `HelpToWatch-v1.3.0-windows-x64-portable.zip` | Extract anywhere and run `help_to_watch.exe` |
 | **Android (8.0+)** | `HelpToWatch-v1.3.0-android.apk` | Unified signed APK — supports seamless in-place upgrades |
 
-> **Automated Pre-releases & 1-Click In-App Update (v1.3+):** Every version push automatically publishes a GitHub **Pre-release** (`vX.Y.Z-beta.N`) with public `.apk` and `-setup.exe` assets. Switch between **Stable (`main`)** and **Beta (`Latest`)** inside **Settings** and tap **Update In-App (`应用内立即更新`)** to download, verify (`SHA-256`), and upgrade directly inside the app!
+> **Releases & in-app update:** A release is published only when a version tag is pushed (`v1.4.0` for Stable, `v1.4.0-beta.1` for a Beta pre-release). Each release carries the `.apk`, the Windows `-setup.exe` and `SHA256SUMS.txt`. In **Settings**, pick **Stable** or **Beta** and tap **Update In-App (`应用内立即更新`)**: the app downloads the file, checks it against `SHA256SUMS.txt`, and installs it. A file without a matching checksum is never installed.
 
 ---
 

@@ -332,6 +332,7 @@ class AppController extends ChangeNotifier {
       final pkgFile = await appUpdater.downloadAndVerifyPackage(
         downloadUrl: url,
         fileName: fileName,
+        sha256SumsUrl: upd.sha256SumsUrl,
         targetTag: upd.latestReleaseTag,
         onProgress: (prog) {
           _updateProgress = prog;
@@ -391,10 +392,6 @@ class AppController extends ChangeNotifier {
   Future<bool> openReleasePage() async {
     final url = _latestUpdate?.releasePageUrl ?? AppInfo.releasesUrl;
     return nativeBridge.openUrl(url);
-  }
-
-  Future<bool> openMainBranch() async {
-    return nativeBridge.openUrl(AppInfo.mainBranchUrl);
   }
 
   @override

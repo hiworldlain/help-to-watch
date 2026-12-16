@@ -1,5 +1,10 @@
 name: Release - Windows x64 & Android
 
+# The only way a release is published. Push a version tag:
+#   git tag v1.4.0 && git push origin v1.4.0           -> stable release
+#   git tag v1.4.0-beta.1 && git push origin v1.4.0-beta.1 -> beta (pre-release)
+# The app's updater reads these releases and checks each download against
+# the SHA256SUMS.txt attached here.
 on:
   push:
     tags:
@@ -114,30 +119,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ needs.prepare.outputs.tag }}"
-          cat << 'EOF' > release-notes.md
-          ## Help to Watch (${TAG}) — Windows x64 & Android
+          cat > release-notes.md << EOF
+          ## Help to Watch ${TAG}
 
-          Smart cross-platform message radar, bilingual (EN / 简体中文) task & time extractor, call-style ringing alarm, and remarks assistant for **WeChat, QQ, WhatsApp, Instagram, Facebook, and Email (Gmail / Outlook / QQ Mail / 163 / IMAP)**.
-
-          ### Downloads
-          - **Windows x64 Installer (Recommended):** `HelpToWatch-${TAG}-windows-x64-setup.exe`
-          - **Windows x64 Portable (No Install):** `HelpToWatch-${TAG}-windows-x64-portable.zip`
-          - **Android App (Android 8.0+):** `HelpToWatch-${TAG}-android.apk`
-
-          ### Highlights
-          - **Android Native Engine:** Official `NotificationListenerService` (WeChat, QQ, WhatsApp, Instagram, Facebook, Messenger, Gmail) + Lock-Screen Call-Style Alarm (`AlarmManager` + Ringtone + Vibration + Android TTS) + Share Sheet.
-          - **Windows x64 Native Engine:** Windows Notification Center (`wpndatabase.db`) read-only watcher + safe WeChat/QQ desktop window monitor + Global Quick-Capture Hotkey (`Ctrl+Alt+H`) + System Tray + Always-On-Top Ringing Overlay + Windows SAPI Voice Readout.
-          - **Direct Email IMAP:** Read-only TLS IMAP (`BODY.PEEK`) for Gmail (App Password), Outlook, QQ Mail, 163 Mail, iCloud, and custom IMAP.
-          - **Android ↔ Windows Local Wi-Fi Sync:** Forward mobile notifications directly to your PC over local Wi-Fi with PIN pairing (free & 100% private).
-          - **Hybrid Intelligence:** Built-in offline EN/中文 date/time & urgency parser + optional AI API (OpenAI, Gemini, DeepSeek, local Ollama, or custom OpenAI-compatible endpoint).
-          - **Built-in GitHub Update Checker:** Automatically checks GitHub Releases & the `main` branch for newer builds and opens the direct `.apk` or Windows `-setup.exe` download link in one tap.
+          - **Android (8.0+):** \`HelpToWatch-${TAG}-android.apk\`
+          - **Windows x64 installer:** \`HelpToWatch-${TAG}-windows-x64-setup.exe\`
+          - **Windows x64 portable:** \`HelpToWatch-${TAG}-windows-x64-portable.zip\`
+          - **Checksums:** \`SHA256SUMS.txt\` (the in-app updater refuses files that don't match)
           EOF
-          sed -i "s/\${TAG}/$TAG/g" release-notes.md
+          PRE_FLAG=""
+          case "$TAG" in *-*) PRE_FLAG="--prerelease" ;; esac
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-files/* --clobber
             gh release edit "$TAG" --notes-file release-notes.md
           else
-            gh release create "$TAG" release-files/* \
-              --title "Help to Watch $TAG (Windows x64 + Android)" \
+            gh release create "$TAG" release-files/* $PRE_FLAG \
+              --title "Help to Watch $TAG" \
               --notes-file release-notes.md
           fi
