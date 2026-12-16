@@ -6,6 +6,7 @@ import '../../models/reminder_task.dart';
 import '../../services/app_controller.dart';
 import '../widgets/message_tester_sheet.dart';
 import '../widgets/source_badge.dart';
+import '../theme.dart';
 import '../widgets/task_editor_dialog.dart';
 
 /// Primary dashboard showing live stats, upcoming Call Alarms & Notices,
@@ -27,6 +28,7 @@ class _RemindersScreenState extends State<RemindersScreen> {
     final c = widget.controller;
     final zh = c.settings.isZh;
     final s = S(zh);
+    final colors = AppColors.of(context);
 
     final query = _search.trim().toLowerCase();
     bool matches(ReminderTask t) {
@@ -107,25 +109,25 @@ class _RemindersScreenState extends State<RemindersScreen> {
                 children: [
                   _StatCard(
                     icon: Icons.alarm_on_rounded,
-                    color: const Color(0xFF818CF8),
+                    color: colors.accent,
                     label: s.statsActive,
                     value: '${c.activeTasks.length}',
                   ),
                   _StatCard(
                     icon: Icons.phone_in_talk_rounded,
-                    color: const Color(0xFFF43F5E),
+                    color: colors.danger,
                     label: s.statsCalls,
                     value: '${c.activeCallAlarmCount}',
                   ),
                   _StatCard(
                     icon: Icons.radar_rounded,
-                    color: const Color(0xFF38BDF8),
+                    color: colors.info,
                     label: s.statsCaptured,
                     value: '${c.messages.length}',
                   ),
                   _StatCard(
                     icon: Icons.star_rounded,
-                    color: const Color(0xFF10B981),
+                    color: colors.success,
                     label: s.statsUseful,
                     value: '${c.usefulMessageCount}',
                   ),
@@ -352,6 +354,7 @@ class _TaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = S(zh);
+    final colors = AppColors.of(context);
     final fmt = DateFormat('MMM d, HH:mm');
     final timeText = task.triggerTime != null
         ? fmt.format(task.triggerTime!)
@@ -361,6 +364,7 @@ class _TaskCard extends StatelessWidget {
     final isOverdue = !isCompleted &&
         task.triggerTime != null &&
         task.triggerTime!.isBefore(now);
+    final timeColor = isOverdue ? colors.danger : colors.info;
 
     return Opacity(
       opacity: isCompleted ? 0.65 : 1.0,
@@ -382,7 +386,7 @@ class _TaskCard extends StatelessWidget {
                   Chip(
                     label: Text(
                       task.category.label(zh: zh),
-                      style: const TextStyle(fontSize: 11),
+                      style: Theme.of(context).textTheme.labelSmall,
                     ),
                     visualDensity: VisualDensity.compact,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -394,10 +398,7 @@ class _TaskCard extends StatelessWidget {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: (isOverdue
-                              ? const Color(0xFFF43F5E)
-                              : const Color(0xFF38BDF8))
-                          .withValues(alpha: 0.14),
+                      color: timeColor.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Row(
@@ -406,20 +407,16 @@ class _TaskCard extends StatelessWidget {
                         Icon(
                           Icons.schedule_rounded,
                           size: 13,
-                          color: isOverdue
-                              ? const Color(0xFFF43F5E)
-                              : const Color(0xFF38BDF8),
+                          color: timeColor,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           isOverdue ? '${s.overdue} · $timeText' : timeText,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: isOverdue
-                                ? const Color(0xFFF43F5E)
-                                : const Color(0xFF38BDF8),
-                          ),
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: timeColor,
+                                  ),
                         ),
                       ],
                     ),

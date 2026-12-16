@@ -4,6 +4,7 @@ import '../../core/app_info.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/app_settings.dart';
 import '../../services/app_controller.dart';
+import '../theme.dart';
 
 /// Settings screen for Bilingual Language switching (EN / 简体中文), Theme,
 /// GitHub Update Sync (`main` & Releases), Hybrid AI LLM API configuration,
@@ -85,6 +86,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final st = c.settings;
     final zh = st.isZh;
     final s = S(zh);
+    final colors = AppColors.of(context);
     final isNarrow = MediaQuery.sizeOf(context).width < 600;
     final upd = c.latestUpdate;
 
@@ -110,9 +112,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.system_update_rounded,
-                        color: Color(0xFF10B981),
+                        color: colors.success,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -151,7 +153,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           if (upd.error != null)
                             Text(
                               upd.error!,
-                              style: const TextStyle(color: Color(0xFFF43F5E), fontSize: 12),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: colors.danger),
                             )
                           else ...[
                             if (upd.latestReleaseTag != null)
@@ -176,8 +181,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       : Icons.check_circle_rounded,
                                   size: 16,
                                   color: upd.hasAnyUpdate
-                                      ? const Color(0xFFF59E0B)
-                                      : const Color(0xFF10B981),
+                                      ? colors.warning
+                                      : colors.success,
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
@@ -185,13 +190,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     upd.hasAnyUpdate
                                         ? '${s.updateAvailableTitle}!'
                                         : s.upToDate,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
-                                      color: upd.hasAnyUpdate
-                                          ? const Color(0xFFF59E0B)
-                                          : const Color(0xFF10B981),
-                                    ),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: upd.hasAnyUpdate
+                                              ? colors.warning
+                                              : colors.success,
+                                        ),
                                   ),
                                 ),
                               ],
@@ -325,8 +332,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.auto_awesome_rounded,
-                          color: Color(0xFF818CF8)),
+                      Icon(Icons.auto_awesome_rounded, color: colors.accent),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(

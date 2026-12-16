@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/message_source.dart';
 import '../../models/reminder_task.dart';
+import '../theme.dart';
 
 /// Branded platform pill badge (WeChat, QQ, WhatsApp, Instagram, Facebook, Email, etc.).
 class SourceBadge extends StatelessWidget {
@@ -36,11 +37,10 @@ class SourceBadge extends StatelessWidget {
           const SizedBox(width: 5),
           Text(
             source.label(zh: zh),
-            style: TextStyle(
-              color: color,
-              fontSize: compact ? 11 : 12,
-              fontWeight: FontWeight.w600,
-            ),
+            style: (compact
+                    ? Theme.of(context).textTheme.labelSmall
+                    : Theme.of(context).textTheme.labelMedium)
+                ?.copyWith(color: color),
           ),
         ],
       ),
@@ -61,19 +61,20 @@ class AlertModePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final (Color color, IconData icon, String text) = switch (mode) {
       AlertMode.call => (
-          const Color(0xFFF43F5E),
+          colors.danger,
           Icons.ring_volume_rounded,
           zh ? '来电提醒' : 'Call Alarm',
         ),
       AlertMode.notice => (
-          const Color(0xFFF59E0B),
+          colors.warning,
           Icons.notifications_active_rounded,
           zh ? '通知提醒' : 'Notice',
         ),
       AlertMode.silent => (
-          const Color(0xFF64748B),
+          colors.muted,
           Icons.sticky_note_2_rounded,
           zh ? '仅备注' : 'Remark',
         ),
@@ -93,11 +94,10 @@ class AlertModePill extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             text,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-            ),
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w700,
+                ),
           ),
         ],
       ),
@@ -113,9 +113,10 @@ class ScoreBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
     final color = score >= 70
-        ? const Color(0xFFF43F5E)
-        : (score >= 40 ? const Color(0xFFF59E0B) : const Color(0xFF64748B));
+        ? colors.danger
+        : (score >= 40 ? colors.warning : colors.muted);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
@@ -124,11 +125,10 @@ class ScoreBadge extends StatelessWidget {
       ),
       child: Text(
         '$score%',
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w700,
+            ),
       ),
     );
   }
