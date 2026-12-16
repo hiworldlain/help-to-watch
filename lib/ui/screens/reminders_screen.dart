@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
@@ -21,6 +23,22 @@ class RemindersScreen extends StatefulWidget {
 
 class _RemindersScreenState extends State<RemindersScreen> {
   String _search = '';
+  Timer? _clockTick;
+
+  @override
+  void initState() {
+    super.initState();
+    // Keep relative times like "in 25 min" fresh.
+    _clockTick = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clockTick?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -328,6 +346,8 @@ class _StatCard extends StatelessWidget {
   }
 }
 
+enum _TaskMenuAction { edit, ring, delete }
+
 class _TaskCard extends StatelessWidget {
   final ReminderTask task;
   final bool zh;
@@ -349,178 +369,264 @@ class _TaskCard extends StatelessWidget {
     required this.onDelete,
   });
 
+  static const _red = Color(0xFFF43F5E);
+  static const _amber = Color(0xFFF59E0B);
+  static const _sky = Color(0xFF38BDF8);
+  static const _slate = Color(0xFF64748B);
+  static const _green = Color(0xFF10B981);
+
+  /// Color for the left urgency stripe and the time pill:
+  /// red = overdue, amber = within the hour, sky = within a day,
+  /// slate = later or no time, green = completed.
+  static Color _urgencyColor(Duration? untilDue, bool isCompleted) {
+    if (isCompleted) return _green;
+    if (untilDue == null) return _slate;
+    if (untilDue.isNegative) return _red;
+    if (untilDue <= const Duration(hours: 1)) return _amber;
+    if (untilDue <= const Duration(hours: 24)) return _sky;
+    return _slate;
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = S(zh);
+    final theme = Theme.of(context);
     final fmt = DateFormat('MMM d, HH:mm');
-    final timeText = task.triggerTime != null
-        ? fmt.format(task.triggerTime!)
-        : (task.eventTime != null ? fmt.format(task.eventTime!) : s.noTimeSet);
+    final when = task.triggerTime ?? task.eventTime;
 
     final now = DateTime.now();
-    final isOverdue = !isCompleted &&
-        task.triggerTime != null &&
-        task.triggerTime!.isBefore(now);
+    final untilDue = when?.difference(now);
+    final isOverdue = !isCompleted && untilDue != null && untilDue.isNegative;
+    final urgency = _urgencyColor(untilDue, isCompleted);
+
+    final relativeText = when == null ? s.noTimeSet : s.relativeTime(untilDue!);
+    final primaryTimeText = isOverdue
+        ? '${s.overdue} · $relativeText'
+        : relativeText;
 
     return Opacity(
       opacity: isCompleted ? 0.65 : 1.0,
       child: Card(
         margin: const EdgeInsets.only(bottom: 10),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Metadata badges row
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 6, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SourceBadge(source: task.source, zh: zh, compact: true),
-                  AlertModePill(mode: task.alertMode, zh: zh),
-                  Chip(
-                    label: Text(
-                      task.category.label(zh: zh),
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  ScoreBadge(score: task.importanceScore),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: (isOverdue
-                              ? const Color(0xFFF43F5E)
-                              : const Color(0xFF38BDF8))
-                          .withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.schedule_rounded,
-                          size: 13,
-                          color: isOverdue
-                              ? const Color(0xFFF43F5E)
-                              : const Color(0xFF38BDF8),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          isOverdue ? '${s.overdue} · $timeText' : timeText,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: isOverdue
-                                ? const Color(0xFFF43F5E)
-                                : const Color(0xFF38BDF8),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-
-              // Title & Sender
-              Text(
-                task.title,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      decoration:
-                          isCompleted ? TextDecoration.lineThrough : null,
-                    ),
-              ),
-              if (task.sender.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  '${s.senderLabel}: ${task.sender}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-
-              // Remark callout box
-              if (task.remark.trim().isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .primary
-                        .withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .primary
-                          .withValues(alpha: 0.2),
-                    ),
-                  ),
-                  child: Row(
+                  // Time + metadata row, overflow menu on the right
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.sticky_note_2_rounded,
-                        size: 16,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          task.remark,
-                          style: Theme.of(context).textTheme.bodySmall,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Tooltip(
+                                message: when == null ? '' : fmt.format(when),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: urgency.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.schedule_rounded,
+                                        size: 13,
+                                        color: urgency,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        primaryTimeText,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: urgency,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              SourceBadge(
+                                source: task.source,
+                                zh: zh,
+                                compact: true,
+                              ),
+                              AlertModePill(mode: task.alertMode, zh: zh),
+                              ScoreBadge(score: task.importanceScore),
+                            ],
+                          ),
                         ),
+                      ),
+                      PopupMenuButton<_TaskMenuAction>(
+                        tooltip: s.moreActions,
+                        icon: const Icon(Icons.more_vert_rounded, size: 20),
+                        onSelected: (action) {
+                          switch (action) {
+                            case _TaskMenuAction.edit:
+                              onEdit();
+                            case _TaskMenuAction.ring:
+                              onRingNow();
+                            case _TaskMenuAction.delete:
+                              onDelete();
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          PopupMenuItem(
+                            value: _TaskMenuAction.edit,
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.edit_note_rounded),
+                              title: Text(s.editRemark),
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: _TaskMenuAction.ring,
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.ring_volume_rounded),
+                              title: Text(s.triggerCall),
+                            ),
+                          ),
+                          const PopupMenuDivider(),
+                          PopupMenuItem(
+                            value: _TaskMenuAction.delete,
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: _red,
+                              ),
+                              title: Text(
+                                s.delete,
+                                style: const TextStyle(color: _red),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
 
-              const SizedBox(height: 10),
-              // Quick action buttons
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  if (!isCompleted)
-                    FilledButton.tonalIcon(
-                      onPressed: onDone,
-                      icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
-                      label: Text(s.markDone),
+                  // Title & Sender
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          task.title,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            decoration: isCompleted
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                        ),
+                        if (task.sender.isNotEmpty ||
+                            when != null ||
+                            task.category != TaskCategory.general) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              task.category.label(zh: zh),
+                              if (when != null) fmt.format(when),
+                              if (task.sender.isNotEmpty)
+                                '${s.senderLabel}: ${task.sender}',
+                            ].join(' · '),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+
+                        // Remark callout box
+                        if (task.remark.trim().isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.primary.withValues(
+                                alpha: 0.06,
+                              ),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.sticky_note_2_rounded,
+                                  size: 16,
+                                  color: theme.colorScheme.primary,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    task.remark,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  if (!isCompleted)
-                    OutlinedButton.icon(
-                      onPressed: onSnooze,
-                      icon: const Icon(Icons.snooze_rounded, size: 16),
-                      label: Text(s.snooze5),
+                  ),
+
+                  // Primary actions: only Done and Snooze stay visible
+                  if (!isCompleted) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: onDone,
+                          icon: const Icon(
+                            Icons.check_circle_outline_rounded,
+                            size: 16,
+                          ),
+                          label: Text(s.markDone),
+                        ),
+                        TextButton.icon(
+                          onPressed: onSnooze,
+                          icon: const Icon(Icons.snooze_rounded, size: 16),
+                          label: Text(s.snooze5),
+                        ),
+                      ],
                     ),
-                  OutlinedButton.icon(
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_note_rounded, size: 16),
-                    label: Text(s.editRemark),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: onRingNow,
-                    icon: const Icon(Icons.ring_volume_rounded, size: 16),
-                    label: Text(s.triggerCall),
-                  ),
-                  IconButton(
-                    tooltip: s.delete,
-                    onPressed: onDelete,
-                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  ),
+                  ],
+                  const SizedBox(height: 4),
                 ],
               ),
-            ],
-          ),
+            ),
+
+            // Urgency stripe
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 5,
+              child: ColoredBox(color: urgency),
+            ),
+          ],
         ),
       ),
     );

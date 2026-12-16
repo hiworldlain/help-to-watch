@@ -64,6 +64,34 @@ class S {
   String get alarmTime => zh ? '提醒时间' : 'Alarm Time';
   String get noTimeSet => zh ? '未设置具体时间' : 'No time set';
   String get overdue => zh ? '已到时间' : 'Due Now';
+  String get moreActions => zh ? '更多操作' : 'More actions';
+
+  /// Human-friendly relative time, e.g. "in 25 min", "2 h ago", "25分钟后".
+  /// [diff] is target time minus now.
+  String relativeTime(Duration diff) {
+    final past = diff.isNegative;
+    final totalMin = diff.inSeconds.abs() ~/ 60;
+    if (totalMin < 1) return zh ? '现在' : 'now';
+
+    String span;
+    if (totalMin < 60) {
+      span = zh ? '$totalMin分钟' : '$totalMin min';
+    } else if (totalMin < 60 * 24) {
+      final h = totalMin ~/ 60;
+      final m = totalMin % 60;
+      if (h < 3 && m > 0) {
+        span = zh ? '$h小时$m分钟' : '$h h $m min';
+      } else {
+        span = zh ? '$h小时' : '$h h';
+      }
+    } else {
+      final d = totalMin ~/ (60 * 24);
+      span = zh ? '$d天' : (d == 1 ? '1 day' : '$d days');
+    }
+
+    if (zh) return past ? '$span前' : '$span后';
+    return past ? '$span ago' : 'in $span';
+  }
   String get statsActive => zh ? '待提醒' : 'Active';
   String get statsCalls => zh ? '来电级' : 'Call Alarms';
   String get statsCaptured => zh ? '已扫描消息' : 'Scanned';
