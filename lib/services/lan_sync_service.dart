@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:http/http.dart' as http;
 
 import '../models/captured_message.dart';
@@ -9,6 +10,30 @@ import '../models/captured_message.dart';
 /// WhatsApp, Instagram, Facebook, and Email messages directly to the Windows PC
 /// over the local network with a shared Pairing PIN (zero cloud cost, 100% private).
 class LanSyncService {
+  /// The PIN every install shipped with up to v1.1.0. It is public, so it is
+  /// never accepted by the receiver and is replaced on first launch.
+  static const String legacyDefaultToken = '847291';
+  static const int minTokenLength = 6;
+
+  /// Wrong PINs allowed from one address before it is locked out.
+  static const int maxFailedAttempts = 5;
+  static const Duration lockoutDuration = Duration(minutes: 10);
+
+  /// A fresh random 6-digit pairing PIN.
+  static String generateToken() {
+    final rnd = Random.secure();
+    return List.generate(6, (_) => rnd.nextInt(10)).join();
+  }
+
+  /// Whether [token] is strong enough to protect the receiver.
+  static bool isUsableToken(String token) {
+    final t = token.trim();
+    return t.length >= minTokenLength && t != legacyDefaultToken;
+  }
+
+  final Map<String, int> _failedAttempts = {};
+  final Map<String, DateTime> _lockedUntil = {};
+
   HttpServer? _server;
   String _activeToken = '';
   int _activePort = 58721;
@@ -25,8 +50,18 @@ class LanSyncService {
     bool zh = false,
   }) async {
     await stopServer();
+    if (!isUsableToken(token)) {
+      return (
+        false,
+        zh
+            ? '配对 PIN 至少需要 $minTokenLength 位，且不能使用旧的默认 PIN'
+            : 'The pairing PIN must be at least $minTokenLength characters and not the old default PIN',
+      );
+    }
     _activeToken = token.trim();
     _activePort = port;
+    _failedAttempts.clear();
+    _lockedUntil.clear();
     try {
       _server = await HttpServer.bind(InternetAddress.anyIPv4, port);
       _server!.listen(_handleRequest);
@@ -52,9 +87,26 @@ class LanSyncService {
 
   Future<void> _handleRequest(HttpRequest request) async {
     try {
-      // Authenticate every endpoint using the shared pairing PIN
+      // Authenticate every endpoint using the shared pairing PIN, and lock out
+      // an address that keeps guessing.
+      final remote = request.connectionInfo?.remoteAddress.address ?? 'unknown';
+      final lockedUntil = _lockedUntil[remote];
+      if (lockedUntil != null && DateTime.now().isBefore(lockedUntil)) {
+        request.response
+          ..statusCode = HttpStatus.tooManyRequests
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'ok': false, 'error': 'Too many wrong PINs, try again later'}));
+        await request.response.close();
+        return;
+      }
       final headerToken = request.headers.value('x-htw-token')?.trim() ?? '';
-      if (_activeToken.isNotEmpty && headerToken != _activeToken) {
+      if (!tokensMatch(headerToken, _activeToken)) {
+        final fails = (_failedAttempts[remote] ?? 0) + 1;
+        _failedAttempts[remote] = fails;
+        if (fails >= maxFailedAttempts) {
+          _lockedUntil[remote] = DateTime.now().add(lockoutDuration);
+          _failedAttempts.remove(remote);
+        }
         request.response
           ..statusCode = HttpStatus.unauthorized
           ..headers.contentType = ContentType.json
@@ -62,6 +114,7 @@ class LanSyncService {
         await request.response.close();
         return;
       }
+      _failedAttempts.remove(remote);
 
       if (request.method == 'GET' && request.uri.path == '/api/ping') {
         request.response
@@ -104,6 +157,16 @@ class LanSyncService {
         await request.response.close();
       } catch (_) {}
     }
+  }
+
+  /// Constant-time PIN comparison. An empty expected PIN never matches.
+  static bool tokensMatch(String given, String expected) {
+    if (expected.isEmpty || given.length != expected.length) return false;
+    var diff = 0;
+    for (var i = 0; i < expected.length; i++) {
+      diff |= given.codeUnitAt(i) ^ expected.codeUnitAt(i);
+    }
+    return diff == 0;
   }
 
   /// Pushes a captured message from Android (or another peer) to the target PC over LAN.
@@ -159,6 +222,12 @@ class LanSyncService {
       }
       if (resp.statusCode == 401) {
         return (false, zh ? '配对 PIN 码不匹配' : 'Pairing PIN mismatch (401)');
+      }
+      if (resp.statusCode == 429) {
+        return (
+          false,
+          zh ? 'PIN 错误次数过多，请 10 分钟后再试' : 'Too many wrong PINs. Try again in 10 minutes.',
+        );
       }
       return (false, 'HTTP ${resp.statusCode}');
     } catch (e) {

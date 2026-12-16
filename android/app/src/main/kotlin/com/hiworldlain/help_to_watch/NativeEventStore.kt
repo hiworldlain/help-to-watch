@@ -17,7 +17,7 @@ object NativeEventStore {
     private const val KEY_EVENTS = "pending_events"
     private const val KEY_WATCHED_PACKAGES = "watched_packages"
     private const val KEY_ALARMS = "scheduled_alarms"
-    private const val MAX_BUFFERED_EVENTS = 150
+    private const val MAX_BUFFERED_EVENTS = 1000
 
     @Volatile
     var liveSink: ((Map<String, Any?>) -> Unit)? = null

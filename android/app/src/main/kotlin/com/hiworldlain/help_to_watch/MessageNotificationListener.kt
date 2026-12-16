@@ -1,6 +1,7 @@
 package com.hiworldlain.help_to_watch
 
 import android.app.Notification
+import android.content.ComponentName
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
@@ -60,6 +61,17 @@ class MessageNotificationListener : NotificationListenerService() {
             "timestamp" to sbn.postTime
         )
         NativeEventStore.dispatchOrBuffer(applicationContext, event)
+        // Make sure something analyses it now, even if the app is closed.
+        BackgroundEngine.ensureRunning(applicationContext)
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        // Some phones unbind the listener to save power; ask to be bound again
+        // so messages keep coming in.
+        try {
+            requestRebind(ComponentName(applicationContext, MessageNotificationListener::class.java))
+        } catch (_: Throwable) {}
     }
 
     private fun extractTitle(extras: Bundle): String {
