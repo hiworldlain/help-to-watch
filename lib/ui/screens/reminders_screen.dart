@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 import '../../l10n/app_strings.dart';
 import '../../models/reminder_task.dart';
 import '../../services/app_controller.dart';
-import '../widgets/message_tester_sheet.dart';
 import '../widgets/source_badge.dart';
 import '../widgets/task_editor_dialog.dart';
 
@@ -84,16 +83,6 @@ class _RemindersScreenState extends State<RemindersScreen> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  FilledButton.tonalIcon(
-                    onPressed: () => MessageTesterSheet.show(context, c),
-                    icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-                    label: Text(s.simulateMessage),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: () => c.triggerTestCallAlarm(),
-                    icon: const Icon(Icons.ring_volume_rounded, size: 17),
-                    label: Text(s.testCallNow),
-                  ),
                   FilledButton.icon(
                     onPressed: () async {
                       final created =

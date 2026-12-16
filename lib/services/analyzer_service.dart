@@ -19,16 +19,21 @@ class AnalyzerService {
   })  : localParser = localParser ?? LocalNlpParser(),
         aiService = aiService ?? AiAnalyzerService();
 
-  /// Generates a deterministic deduplication hash for incoming messages within a 5-minute window.
+  /// How close two identical messages must be to count as the same one.
+  static const Duration dedupeWindow = Duration(minutes: 5);
+
+  /// A hash of a message's content. Two messages with the same hash received
+  /// within [dedupeWindow] of each other are treated as one (see
+  /// `DatabaseService.hasRecentMessageHash`). [receivedAt] is not part of the
+  /// hash, so a re-post just across a 5-minute boundary is still caught.
   static String buildDedupeHash({
     required MessageSource source,
     required String sender,
     required String subject,
     required String body,
-    required DateTime receivedAt,
+    DateTime? receivedAt,
   }) {
-    final bucket = receivedAt.millisecondsSinceEpoch ~/ (5 * 60 * 1000);
-    final raw = '${source.id}|${sender.trim().toLowerCase()}|${subject.trim()}|${body.trim()}|$bucket';
+    final raw = '${source.id}|${sender.trim().toLowerCase()}|${subject.trim()}|${body.trim()}';
     return sha256.convert(utf8.encode(raw)).toString().substring(0, 24);
   }
 

@@ -299,7 +299,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                     ),
                     _PermissionRow(
                       title: s.permExactAlarm,
-                      granted: status.exactAlarmGranted,
+                      granted: status.exactAlarmGranted &&
+                          status.fullScreenIntentGranted,
                       grantedLabel: s.granted,
                       grantLabel: s.grantPermission,
                       onGrant: () => c.nativeBridge.openExactAlarmSettings(),
@@ -626,7 +627,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
                     subtitle: Text(
                       c.lanSync.isServerRunning
                           ? '${s.active} (:${c.lanSync.activePort})'
-                          : s.disabled,
+                          : (st.lanSyncServerEnabled && c.lanServerError != null
+                              ? c.lanServerError!
+                              : s.disabled),
                     ),
                     value: st.lanSyncServerEnabled,
                     onChanged: (v) => c.updateSettings(
