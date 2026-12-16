@@ -765,13 +765,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                       DropdownMenuItem(
-                        value: AlarmSoundMode.ringOnly,
-                        child: Text(
-                          s.alarmModeRingOnly,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      DropdownMenuItem(
                         value: AlarmSoundMode.off,
                         child: Text(
                           s.alarmModeOff,
@@ -807,6 +800,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   const SizedBox(height: 8),
 
+                  const SizedBox(height: 4),
+                  Text(
+                    s.testReminderHint,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      await _saveTextFields();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(s.testReminderScheduled)),
+                      );
+                      await c.triggerTestCallAlarm();
+                    },
+                    icon: const Icon(Icons.ring_volume_rounded, size: 17),
+                    label: Text(s.testCallNow),
+                  ),
+                  const SizedBox(height: 8),
+                  Theme(
+                    data: Theme.of(context)
+                        .copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      key: ValueKey(st.speechMode),
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: const EdgeInsets.only(bottom: 8),
+                      title: Text(s.advancedVoiceSettings),
+                      initiallyExpanded: st.speechMode == SpeechMode.neural,
+                      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                   // Device Voice Diagnostics Box
                   Builder(
                     builder: (context) {
@@ -952,30 +975,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
 
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () async {
-                          await _saveTextFields();
-                          await c.testVoiceReadout();
-                        },
-                        icon: const Icon(Icons.volume_up_rounded, size: 17),
-                        label: Text(s.testVoiceNow),
-                      ),
-                      FilledButton.tonalIcon(
-                        onPressed: () => c.triggerTestCallAlarm(),
-                        icon: const Icon(Icons.ring_volume_rounded, size: 17),
-                        label: Text(s.testCallNow),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => c.nativeBridge.openTtsSettings(),
-                        icon: const Icon(Icons.settings_voice_rounded, size: 17),
-                        label: Text(s.openSystemVoiceSettings),
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () => c.nativeBridge.openTtsSettings(),
+                          icon: const Icon(Icons.settings_voice_rounded, size: 17),
+                          label: Text(s.openSystemVoiceSettings),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),

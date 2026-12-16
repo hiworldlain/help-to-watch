@@ -51,6 +51,21 @@ class HeadlessMethodHandler(private val context: Context) : MethodChannel.Method
             put("languageCode", call.argument<String>("languageCode") ?: "en")
         }
 
+        /**
+         * Rings a call alarm now through CallAlarmReceiver, which posts a
+         * full-screen notification. That works with the screen locked or the
+         * app in the background, where starting the call screen directly is
+         * blocked on Android 10+.
+         */
+        fun ringCallNow(context: Context, call: MethodCall) {
+            val payload = callPayload(call).apply { put("isCallStyle", true) }
+            val intent = Intent(context, CallAlarmReceiver::class.java).apply {
+                action = "com.hiworldlain.help_to_watch.TRIGGER_ALARM"
+                putExtra("payload", payload.toString())
+            }
+            context.sendBroadcast(intent)
+        }
+
         fun requestRebind(context: Context) {
             try {
                 if (AndroidStatus.isNotificationListenerEnabled(context)) {
@@ -91,14 +106,7 @@ class HeadlessMethodHandler(private val context: Context) : MethodChannel.Method
                 result.success(true)
             }
             "triggerCallNow" -> {
-                // No screen to start the call from: go through the alarm
-                // receiver, which uses a full-screen notification instead.
-                val payload = callPayload(call).apply { put("isCallStyle", true) }
-                val intent = Intent(context, CallAlarmReceiver::class.java).apply {
-                    action = "com.hiworldlain.help_to_watch.TRIGGER_ALARM"
-                    putExtra("payload", payload.toString())
-                }
-                context.sendBroadcast(intent)
+                ringCallNow(context, call)
                 result.success(true)
             }
             "showNotice" -> {

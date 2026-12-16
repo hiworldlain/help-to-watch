@@ -26,9 +26,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Help to Watch'), findsWidgets);
-    expect(find.text('Test Call Alarm'), findsOneWidget);
+    // The test button lives in Settings only now, not on the Reminders screen.
+    expect(find.text('Test reminder'), findsNothing);
 
-    await tester.tap(find.text('Test Call Alarm'));
+    await controller.triggerTestCallAlarm(delay: Duration.zero);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('HELP TO WATCH · IMPORTANT REMINDER CALL'), findsOneWidget);
     expect(find.text('Accept & Mark Done'), findsOneWidget);
@@ -40,7 +41,7 @@ void main() {
     await tester.tap(find.text('中文'));
     await tester.pumpAndSettle();
     expect(find.text('帮我看 Help to Watch'), findsWidgets);
-    expect(find.text('体验来电提醒'), findsOneWidget);
+    expect(find.text('新建提醒与备注'), findsOneWidget);
   });
 
   testWidgets(
@@ -62,8 +63,8 @@ void main() {
     await tester.pumpWidget(HelpToWatchApp(controller: controller));
     await tester.pumpAndSettle();
 
-    // Tap "Test Call Alarm" -> must ring using the REAL extracted task & original message
-    await tester.tap(find.text('Test Call Alarm'));
+    // Ring the real extracted task (the reminder card's "ring now")
+    await controller.triggerCallAlarmForTask(controller.activeTasks.first);
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byType(CallAlarmOverlay), findsOneWidget);
@@ -188,15 +189,25 @@ void main() {
     // Scroll down to Section 5 (Call-Style Alarm & Voice Readout)
     final listFinder = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(
-      find.text('Test Voice Readout'),
+      find.text('Advanced voice settings'),
       250,
       scrollable: listFinder,
     );
     await tester.pumpAndSettle();
 
     expect(find.text('Ringtone & Vibration Mode'), findsOneWidget);
+    expect(find.text('Test reminder'), findsOneWidget);
+    expect(find.text('Test Voice Readout'), findsNothing);
+    // Engine details are folded under "Advanced voice settings".
+    expect(find.text('System Voice Pack Settings'), findsNothing);
+    await tester.tap(find.text('Advanced voice settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('System Voice Pack Settings'),
+      250,
+      scrollable: listFinder,
+    );
     expect(find.textContaining('Device Speech Engine'), findsOneWidget);
-    expect(find.text('Test Voice Readout'), findsOneWidget);
     expect(find.text('System Voice Pack Settings'), findsOneWidget);
 
     // Switch Alarm Mode to Off / Silent and verify hint renders cleanly
@@ -231,13 +242,13 @@ void main() {
     await tester.tap(find.text('中文'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('测试语音播报'),
+      find.text('安装/配置系统语音包'),
       250,
       scrollable: listFinder,
     );
     await tester.pumpAndSettle();
     expect(find.text('提醒响铃与震动模式'), findsOneWidget);
-    expect(find.text('测试语音播报'), findsOneWidget);
+    expect(find.text('测试提醒'), findsOneWidget);
     expect(find.text('安装/配置系统语音包'), findsOneWidget);
   });
 

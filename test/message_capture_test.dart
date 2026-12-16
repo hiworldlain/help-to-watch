@@ -126,4 +126,25 @@ void main() {
       expect(WindowsToastReader.isOwnAppId('5319275A.WhatsAppDesktop'), isFalse);
     });
   });
+
+  group('Test reminder button', () {
+    test('rings a sample and never touches a real reminder', () async {
+      final c = AppController();
+      await c.init(inMemory: true);
+      await c.ingestRawMessage(
+        source: MessageSource.wechat,
+        sender: 'Boss',
+        body: 'Urgent meeting tomorrow at 3pm',
+        forceCreateTask: true,
+      );
+      final real = c.activeTasks.single;
+      await c.triggerTestCallAlarm(delay: Duration.zero);
+      expect(c.activeCallTask?.id, startsWith('demo-call-'));
+      await c.stopActiveCallOverlay();
+      final after = c.tasks.singleWhere((t) => t.id == real.id);
+      expect(after.status, real.status);
+      expect(after.triggerTime, real.triggerTime);
+      c.dispose();
+    });
+  });
 }

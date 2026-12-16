@@ -69,41 +69,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     setState(() {});
   }
 
-  Future<void> _triggerQuickUpdateCheck() async {
-    final c = widget.controller;
-    final zh = c.settings.isZh;
-    final s = S(zh);
-    final result = await c.checkForUpdates();
-    if (!mounted) return;
-    if (result.error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            zh ? '检查更新失败：${result.error}' : 'Update check failed: ${result.error}',
-          ),
-        ),
-      );
-    } else if (result.hasAnyUpdate) {
-      final tag = result.latestReleaseTag ?? result.shortMainSha;
-      final canInApp = result.canInstallInApp;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${s.updateAvailableTitle}: $tag'),
-          action: SnackBarAction(
-            label: canInApp ? s.installInAppNow : s.downloadUpdate,
-            onPressed: () =>
-                canInApp ? c.startInAppUpdate() : c.openUpdateDownload(),
-          ),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${s.upToDate} (v${result.currentVersion})'),
-        ),
-      );
-    }
-  }
+
 
   Widget _buildActiveScreen() {
     final c = widget.controller;
@@ -273,25 +239,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
-                              tooltip: s.checkUpdateNow,
-                              onPressed: c.isCheckingUpdate
-                                  ? null
-                                  : _triggerQuickUpdateCheck,
-                              icon: Badge(
-                                isLabelVisible:
-                                    c.latestUpdate?.hasAnyUpdate ?? false,
-                                child: c.isCheckingUpdate
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.system_update_rounded),
-                              ),
-                            ),
                             TextButton(
                               onPressed: () => c.updateSettings(
                                 c.settings.copyWith(
@@ -376,21 +323,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ],
               ),
               actions: [
-                IconButton(
-                  tooltip: s.checkUpdateNow,
-                  onPressed:
-                      c.isCheckingUpdate ? null : _triggerQuickUpdateCheck,
-                  icon: Badge(
-                    isLabelVisible: c.latestUpdate?.hasAnyUpdate ?? false,
-                    child: c.isCheckingUpdate
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.system_update_rounded, size: 20),
-                  ),
-                ),
                 TextButton(
                   onPressed: () => c.updateSettings(
                     c.settings.copyWith(languageCode: zh ? 'en' : 'zh'),
