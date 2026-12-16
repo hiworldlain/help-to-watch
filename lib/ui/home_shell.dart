@@ -93,9 +93,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final canInApp = upd.canInstallInApp;
     final versionText = c.isUpdatingInApp
         ? '${s.downloadingUpdate}${prog.fraction != null ? ' ${prog.percent}%' : ''}'
-        : (upd.hasReleaseUpdate
-              ? '${s.updateAvailableTitle}: ${upd.latestReleaseTag}'
-              : '${s.updateAvailableTitle} (main @ ${upd.shortMainSha})');
+        : '${s.updateAvailableTitle}: ${upd.latestReleaseTag}';
 
     return Container(
       width: double.infinity,

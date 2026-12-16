@@ -236,14 +236,12 @@ class S {
   String get currentVersionLabel => zh ? '当前版本' : 'Current Version';
   String get latestReleaseLabel => zh ? 'GitHub 最新正式版' : 'Latest GitHub Release';
   String get latestBetaLabel => zh ? 'GitHub 最新测试预发布版' : 'Latest GitHub Pre-release';
-  String get latestMainLabel => zh ? '最新分支提交' : 'Latest Branch Commit';
   String get checkUpdateNow => zh ? '检查 GitHub 更新' : 'Check for Updates';
   String get checkingUpdates => zh ? '正在连接 GitHub 检查...' : 'Checking GitHub...';
   String get upToDate => zh ? '已是当前通道最新版本！' : 'You are up to date on this channel!';
   String get updateAvailableTitle => zh ? '发现新版本可更新' : 'Update Available';
   String get installInAppNow => zh ? '应用内立即更新' : 'Update In-App';
   String get retryInstallUpdate => zh ? '重试应用内更新' : 'Retry In-App Update';
-  String get browserDownload => zh ? '浏览器下载' : 'Browser Download';
   String get downloadUpdate => zh ? '立即下载更新' : 'Download Update';
   String get downloadingUpdate => zh ? '正在下载更新安装包...' : 'Downloading update package...';
   String get verifyingUpdate => zh ? '正在校验安装包完整性 (SHA-256)...' : 'Verifying package integrity (SHA-256)...';
@@ -256,7 +254,6 @@ class S {
       : 'Please enable "Allow from this source" in Android Settings — installation resumes automatically on return (no re-download needed).';
   String get grantInstallPermission => zh ? '开启安装权限' : 'Allow App Installs';
   String get openReleases => zh ? '打开 GitHub 发布页' : 'Open Releases';
-  String get openMainBranch => zh ? '查看 main 分支' : 'View main';
   String get autoCheckUpdatesLabel => zh ? '启动时自动检查 GitHub 更新' : 'Auto-check GitHub for updates on startup';
   String get resetFilters => zh ? '重置筛选条件' : 'Reset Filters';
   String get hiddenByFilters => zh

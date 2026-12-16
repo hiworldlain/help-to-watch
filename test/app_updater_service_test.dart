@@ -197,22 +197,27 @@ void main() {
 
       final mockHttp = MockClient((req) async {
         final path = req.url.path;
-        if (path.endsWith('.git/info/refs')) {
+        if (req.url.host == 'api.github.com' && path.endsWith('/releases')) {
+          const tag = 'v1.3.0-beta.20';
+          const base = 'https://github.com/hiworldlain/help-to-watch/releases/download/$tag';
           return http.Response(
-            '0047ccc333332630598e09fa7b0224d19b2e04d45112 refs/heads/release/v1.3.0\n'
-            '0046ccc333332630598e09fa7b0224d19b2e04d45112 refs/tags/v1.3.0-beta.20\n',
-            200,
-          );
-        }
-        if (path.endsWith('/releases.atom')) {
-          return http.Response(
-            '''<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <entry>
-    <link rel="alternate" href="https://github.com/hiworldlain/help-to-watch/releases/tag/v1.3.0-beta.20"/>
-    <title>Help to Watch v1.3.0-beta.20</title>
-  </entry>
-</feed>''',
+            jsonEncode([
+              {
+                'tag_name': tag,
+                'prerelease': true,
+                'html_url': 'https://github.com/hiworldlain/help-to-watch/releases/tag/$tag',
+                'assets': [
+                  {
+                    'name': 'HelpToWatch-$tag-android.apk',
+                    'browser_download_url': '$base/HelpToWatch-$tag-android.apk',
+                  },
+                  {
+                    'name': 'SHA256SUMS.txt',
+                    'browser_download_url': '$base/SHA256SUMS.txt',
+                  },
+                ],
+              },
+            ]),
             200,
           );
         }
@@ -296,13 +301,11 @@ class _PlatformOverrideUpdateService extends UpdateService {
   Future<UpdateCheckResult> checkGitHub({
     UpdateChannel channel = UpdateChannel.stable,
     String? currentVersionOverride,
-    String? currentShaOverride,
     String? platformOverride,
   }) {
     return super.checkGitHub(
       channel: channel,
       currentVersionOverride: currentVersionOverride ?? currentVersion,
-      currentShaOverride: currentShaOverride ?? '1111111',
       platformOverride: platformOverride ?? platform,
     );
   }

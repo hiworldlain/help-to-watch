@@ -1,67 +1,18 @@
-name: CI - Analyze, Test, Build & Auto Pre-Release (Android + Windows x64)
+name: CI - Analyze, Test & Build (Android + Windows x64)
 
+# Checks every push to main and every pull request. Nothing is published
+# here: releases come only from pushing a version tag (see release.yml).
 on:
   push:
-    branches: [ main, master, 'release/**', 'beta/**', 'test/**' ]
+    branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  prepare:
-    name: Prepare Version Metadata
-    runs-on: ubuntu-latest
-    outputs:
-      base_ver: ${{ steps.meta.outputs.base_ver }}
-      build_num: ${{ steps.meta.outputs.build_num }}
-      android_code: ${{ steps.meta.outputs.android_code }}
-      effective_ver: ${{ steps.meta.outputs.effective_ver }}
-      tag: ${{ steps.meta.outputs.tag }}
-      git_sha: ${{ steps.meta.outputs.git_sha }}
-      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
-      should_publish: ${{ steps.meta.outputs.should_publish }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: meta
-        run: |
-          BASE_VER=$(grep -E '^version:' pubspec.yaml | head -n 1 | sed -E 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
-          BUILD_NUM=$((100 + GITHUB_RUN_NUMBER))
-          # Android versionCode = minutes since 1970. It only goes up, in both
-          # this workflow and release.yml, so an official release built after a
-          # beta can always be installed over it (run numbers differ per workflow).
-          ANDROID_CODE=$(( $(date +%s) / 60 ))
-          GIT_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
-          REF="${GITHUB_REF_NAME}"
-          EVENT="${GITHUB_EVENT_NAME}"
-
-          # Every push to main (or a release/beta/test branch) publishes a Beta
-          # pre-release. Official releases are made only by pushing a version
-          # tag (e.g. v1.3.0), handled by release.yml, so merging a PR never
-          # silently replaces the files of an existing official release.
-          if [ "$EVENT" = "push" ] && { [ "$REF" = "main" ] || [ "$REF" = "master" ] || [[ "$REF" =~ ^(release|beta|test)/ ]]; }; then
-            IS_PRERELEASE="true"
-            SHOULD_PUBLISH="true"
-            EFFECTIVE_VER="${BASE_VER}-beta.${GITHUB_RUN_NUMBER}"
-            TAG="v${EFFECTIVE_VER}"
-          else
-            IS_PRERELEASE="true"
-            SHOULD_PUBLISH="false"
-            EFFECTIVE_VER="${BASE_VER}-beta.${GITHUB_RUN_NUMBER}"
-            TAG="v${EFFECTIVE_VER}"
-          fi
-
-          echo "base_ver=$BASE_VER" >> "$GITHUB_OUTPUT"
-          echo "build_num=$BUILD_NUM" >> "$GITHUB_OUTPUT"
-          echo "android_code=$ANDROID_CODE" >> "$GITHUB_OUTPUT"
-          echo "effective_ver=$EFFECTIVE_VER" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "git_sha=$GIT_SHA" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
-          echo "should_publish=$SHOULD_PUBLISH" >> "$GITHUB_OUTPUT"
-
   analyze-and-test:
     name: Analyze & Test
     runs-on: ubuntu-latest
@@ -77,7 +28,7 @@ jobs:
 
   build-android:
     name: Build Android APK
-    needs: [prepare, analyze-and-test]
+    needs: analyze-and-test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -90,23 +41,15 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - name: Build Signed Android APK
-        run: |
-          flutter build apk --release \
-            --build-name=${{ needs.prepare.outputs.base_ver }} \
-            --build-number=${{ needs.prepare.outputs.android_code }} \
-            --dart-define=APP_VERSION=${{ needs.prepare.outputs.effective_ver }} \
-            --dart-define=GIT_SHA=${{ needs.prepare.outputs.git_sha }}
-          mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/HelpToWatch-${{ needs.prepare.outputs.tag }}-android.apk"
+      - run: flutter build apk --release --dart-define=GIT_SHA=${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/upload-artifact@v4
         with:
-          name: help-to-watch-${{ needs.prepare.outputs.tag }}-android-apk
-          path: dist/*
+          name: help-to-watch-android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
 
   build-windows:
     name: Build Windows x64
-    needs: [prepare, analyze-and-test]
+    needs: analyze-and-test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -116,99 +59,8 @@ jobs:
           cache: true
       - run: flutter config --enable-windows-desktop
       - run: flutter pub get
-      - run: flutter build windows --release --build-name=${{ needs.prepare.outputs.base_ver }} --build-number=${{ needs.prepare.outputs.build_num }} --dart-define=APP_VERSION=${{ needs.prepare.outputs.effective_ver }} --dart-define=GIT_SHA=${{ needs.prepare.outputs.git_sha }}
-      - name: Package Portable ZIP
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "dist\HelpToWatch-${{ needs.prepare.outputs.tag }}-windows-x64-portable.zip" -Force
-      - name: Build Windows Installer (Inno Setup)
-        shell: pwsh
-        run: |
-          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
-          }
-          & $iscc "/DAppVersion=${{ needs.prepare.outputs.effective_ver }}" installer\windows_setup.iss
+      - run: flutter build windows --release --dart-define=GIT_SHA=${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/upload-artifact@v4
         with:
-          name: help-to-watch-${{ needs.prepare.outputs.tag }}-windows-x64
-          path: dist/*
-
-  publish-release:
-    name: Publish GitHub Pre-release / Release
-    needs: [prepare, build-android, build-windows]
-    if: needs.prepare.outputs.should_publish == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: release-files
-          merge-multiple: true
-      - name: Generate SHA-256 Checksums
-        working-directory: release-files
-        run: |
-          ls -la
-          sha256sum * > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-      - name: Publish Release Assets to GitHub
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${{ needs.prepare.outputs.tag }}"
-          BASE_VER="${{ needs.prepare.outputs.base_ver }}"
-          IS_PRE="${{ needs.prepare.outputs.is_prerelease }}"
-          SHA="${{ needs.prepare.outputs.git_sha }}"
-          SHORT_SHA="${SHA:0:7}"
-
-          if [ "$IS_PRE" = "true" ]; then
-            TITLE="Help to Watch ${TAG} — Beta Pre-release (测试预发布版)"
-            CHANNEL_NOTE="> **Beta Pre-release / 测试预发布版** — Built automatically from branch \`${GITHUB_REF_NAME}\` (\`${SHORT_SHA}\`). Supports 1-click **In-App Update (应用内直接更新)** on the Beta channel."
-          else
-            TITLE="Help to Watch ${TAG} — Official Release (正式版)"
-            CHANNEL_NOTE="> **Official Stable Release / 正式版** — Built from \`${GITHUB_REF_NAME}\` (\`${SHORT_SHA}\`). Supports 1-click **In-App Update (应用内直接更新)** on both Stable and Beta channels."
-          fi
-
-          cat << EOF > release-notes.md
-          ## ${TITLE}
-
-          ${CHANNEL_NOTE}
-
-          ### Direct Downloads / 直接下载安装包（免登录）
-          - **Android App (Android 8.0+):** \`HelpToWatch-${TAG}-android.apk\`
-          - **Windows x64 Auto-Installer (Recommended):** \`HelpToWatch-${TAG}-windows-x64-setup.exe\`
-          - **Windows x64 Portable ZIP (No Install):** \`HelpToWatch-${TAG}-windows-x64-portable.zip\`
-          - **SHA-256 Checksums:** \`SHA256SUMS.txt\`
-          EOF
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-files/* --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md
-          else
-            if [ "$IS_PRE" = "true" ]; then
-              gh release create "$TAG" release-files/* \
-                --prerelease \
-                --target "$SHA" \
-                --title "$TITLE" \
-                --notes-file release-notes.md
-            else
-              gh release create "$TAG" release-files/* \
-                --latest \
-                --target "$SHA" \
-                --title "$TITLE" \
-                --notes-file release-notes.md
-            fi
-          fi
-
-          # Prune older superseded beta pre-releases for the same X.Y.Z series (keep newest 2)
-          if [ "$IS_PRE" = "true" ]; then
-            OLD_TAGS=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" \
-              --jq "[.[] | select(.prerelease == true and (.tag_name | startswith(\"v${BASE_VER}-beta.\"))) | .tag_name] | .[2:][]?" || true)
-            for OLD in $OLD_TAGS; do
-              if [ -n "$OLD" ] && [ "$OLD" != "$TAG" ]; then
-                echo "Cleaning up superseded pre-release $OLD..."
-                gh release delete "$OLD" --cleanup-tag --yes || true
-              fi
-            done
-          fi
+          name: help-to-watch-windows-x64
+          path: build/windows/x64/runner/Release/*
