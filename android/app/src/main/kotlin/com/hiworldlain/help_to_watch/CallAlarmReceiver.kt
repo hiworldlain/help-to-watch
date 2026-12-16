@@ -20,6 +20,7 @@ class CallAlarmReceiver : BroadcastReceiver() {
 
     companion object {
         const val CALL_CHANNEL_ID = "htw_call_alarm_channel"
+        const val CALL_SILENT_CHANNEL_ID = "htw_call_alarm_silent_channel"
         const val NOTICE_CHANNEL_ID = "htw_notice_channel"
 
         fun ensureChannels(context: Context) {
@@ -43,6 +44,19 @@ class CallAlarmReceiver : BroadcastReceiver() {
                 setSound(ringtoneUri, attrs)
             }
             nm.createNotificationChannel(callChannel)
+
+            val silentCallChannel = NotificationChannel(
+                CALL_SILENT_CHANNEL_ID,
+                "Help to Watch Silent/Vibrate Alarms",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Full-screen vibrate-only or silent call reminders without ringtone"
+                enableVibration(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                setBypassDnd(true)
+                setSound(null, null)
+            }
+            nm.createNotificationChannel(silentCallChannel)
 
             val noticeChannel = NotificationChannel(
                 NOTICE_CHANNEL_ID,
@@ -104,6 +118,7 @@ class CallAlarmReceiver : BroadcastReceiver() {
         val remark = payload.optString("remark", "")
         val sourceLabel = payload.optString("sourceLabel", "Message")
         val isCallStyle = payload.optBoolean("isCallStyle", true)
+        val playRingtone = payload.optBoolean("playRingtone", true)
 
         NativeEventStore.removeAlarmRecord(context, taskId)
         ensureChannels(context)
@@ -133,8 +148,9 @@ class CallAlarmReceiver : BroadcastReceiver() {
         )
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = if (playRingtone) CALL_CHANNEL_ID else CALL_SILENT_CHANNEL_ID
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            android.app.Notification.Builder(context, CALL_CHANNEL_ID)
+            android.app.Notification.Builder(context, channelId)
         } else {
             @Suppress("DEPRECATION")
             android.app.Notification.Builder(context)
