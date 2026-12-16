@@ -299,7 +299,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                     ),
                     _PermissionRow(
                       title: s.permExactAlarm,
-                      granted: status.exactAlarmGranted,
+                      granted: status.exactAlarmGranted &&
+                          status.fullScreenIntentGranted,
                       grantedLabel: s.granted,
                       grantLabel: s.grantPermission,
                       onGrant: () => c.nativeBridge.openExactAlarmSettings(),

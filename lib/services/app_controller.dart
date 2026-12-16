@@ -61,8 +61,24 @@ class AppController extends ChangeNotifier {
   Timer? _windowsWatcherTimer;
   Timer? _androidDrainTimer;
   Timer? _emailPollTimer;
+  Timer? _callTimeoutTimer;
+  final Map<String, int> _autoSnoozeCounts = {};
   bool _initialized = false;
   bool _inMemoryMode = false;
+
+  /// Reminders more than this late (app closed, PC asleep, phone off) are
+  /// summarised in one notice instead of ringing one call after another.
+  static const Duration missedAlarmGrace = Duration(minutes: 10);
+
+  /// On Android the system AlarmManager rings reminders itself. The in-app
+  /// scheduler only steps in as a fallback once this much time has passed
+  /// without the native alarm reporting that it fired.
+  static const Duration androidNativeFallbackDelay = Duration(seconds: 30);
+
+  /// An unanswered call alarm stops ringing after this long and snoozes.
+  static const Duration callRingTimeout = Duration(seconds: 60);
+  static const Duration autoSnoozeDelay = Duration(minutes: 5);
+  static const int maxAutoSnoozes = 3;
 
   AppController({
     DatabaseService? db,
@@ -352,6 +368,7 @@ class AppController extends ChangeNotifier {
     _windowsWatcherTimer?.cancel();
     _androidDrainTimer?.cancel();
     _emailPollTimer?.cancel();
+    _callTimeoutTimer?.cancel();
     lanSync.stopServer();
     nativeBridge.dispose();
     db.close();
@@ -461,11 +478,24 @@ class AppController extends ChangeNotifier {
           ? '已通过快捷捕获分析并生成提醒！'
           : 'Captured & analyzed message via quick capture!';
       notifyListeners();
+    } else if (type == 'alarm_fired') {
+      // The Android system alarm rang this reminder; stop the in-app
+      // scheduler from ringing it a second time.
+      final taskId = event['taskId'] as String? ?? '';
+      final task = db.getTaskById(taskId);
+      if (task == null || task.alarmTriggered || task.triggerTime == null) {
+        return;
+      }
+      final firedAt = DateTime.now().add(const Duration(minutes: 1));
+      if (task.triggerTime!.isAfter(firedAt)) return; // already rescheduled
+      db.upsertTask(task.copyWith(alarmTriggered: true, updatedAt: DateTime.now()));
+      _reloadFromDb();
+      notifyListeners();
     } else if (type == 'alarm_action') {
       final action = event['action'] as String? ?? '';
       final taskId = event['taskId'] as String? ?? '';
       if (_activeCallTask?.id == taskId || taskId.startsWith('demo-call-')) {
-        _activeCallTask = null;
+        _clearActiveCall();
         notifyListeners();
       }
       final task = db.getTaskById(taskId);
@@ -476,7 +506,16 @@ class AppController extends ChangeNotifier {
         await dismissTask(task.id);
       } else if (action == 'snooze') {
         final mins = (event['minutes'] as num?)?.toInt() ?? _settings.defaultSnoozeMinutes;
-        await snoozeTask(task.id, Duration(minutes: mins));
+        final untilMs = (event['snoozeUntilMs'] as num?)?.toInt();
+        await snoozeTask(
+          task.id,
+          Duration(minutes: mins),
+          until: untilMs != null
+              ? DateTime.fromMillisecondsSinceEpoch(untilMs)
+              : null,
+          // The lock-screen call already re-armed the system alarm itself.
+          rescheduleNative: untilMs == null,
+        );
       } else if (action == 'open_remark') {
         _pendingEditTaskId = task.id;
         notifyListeners();
@@ -830,7 +869,7 @@ class AppController extends ChangeNotifier {
     if (existing == null) return;
     await nativeBridge.cancelNativeAlarm(taskId);
     if (_activeCallTask?.id == taskId) {
-      _activeCallTask = null;
+      _clearActiveCall();
       await nativeBridge.stopCallAlert();
     }
     db.upsertTask(
@@ -844,14 +883,24 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> snoozeTask(String taskId, Duration delay) async {
+  /// Snoozes a reminder by [delay], or until [until] when the snooze was
+  /// chosen earlier on the Android lock-screen call (so a late drain of that
+  /// event doesn't push the reminder further out).
+  Future<void> snoozeTask(
+    String taskId,
+    Duration delay, {
+    DateTime? until,
+    bool userInitiated = true,
+    bool rescheduleNative = true,
+  }) async {
     final existing = db.getTaskById(taskId);
     if (existing == null) return;
+    if (userInitiated) _autoSnoozeCounts.remove(taskId);
     if (_activeCallTask?.id == taskId) {
-      _activeCallTask = null;
+      _clearActiveCall();
       await nativeBridge.stopCallAlert();
     }
-    final nextTrigger = DateTime.now().add(delay);
+    final nextTrigger = until ?? DateTime.now().add(delay);
     final updated = existing.copyWith(
       status: TaskStatus.snoozed,
       triggerTime: nextTrigger,
@@ -859,7 +908,7 @@ class AppController extends ChangeNotifier {
       updatedAt: DateTime.now(),
     );
     db.upsertTask(updated);
-    await _schedulePlatformAlarmIfNeeded(updated);
+    if (rescheduleNative) await _schedulePlatformAlarmIfNeeded(updated);
     _reloadFromDb();
     notifyListeners();
   }
@@ -869,7 +918,7 @@ class AppController extends ChangeNotifier {
     if (existing == null) return;
     await nativeBridge.cancelNativeAlarm(taskId);
     if (_activeCallTask?.id == taskId) {
-      _activeCallTask = null;
+      _clearActiveCall();
       await nativeBridge.stopCallAlert();
     }
     db.upsertTask(
@@ -886,7 +935,7 @@ class AppController extends ChangeNotifier {
   Future<void> deleteTask(String taskId) async {
     await nativeBridge.cancelNativeAlarm(taskId);
     if (_activeCallTask?.id == taskId) {
-      _activeCallTask = null;
+      _clearActiveCall();
       await nativeBridge.stopCallAlert();
     }
     db.deleteTask(taskId);
@@ -934,33 +983,122 @@ class AppController extends ChangeNotifier {
 
   Future<void> _tickReminderScheduler() async {
     if (_activeCallTask != null) return;
-    final now = DateTime.now();
+    await runReminderSchedulerTick(DateTime.now());
+  }
+
+  /// One pass of the in-app reminder scheduler. Public for tests.
+  ///
+  /// * Reminders that are due ring (call) or show a notice, one call at a time.
+  /// * Reminders more than [missedAlarmGrace] late are marked as missed and
+  ///   summarised in a single notice instead of ringing back to back.
+  /// * On Android the native alarm owns ringing; this only acts as a fallback
+  ///   after [androidNativeFallbackDelay].
+  @visibleForTesting
+  Future<void> runReminderSchedulerTick(DateTime now) async {
+    final missed = <ReminderTask>[];
+    ReminderTask? toRing;
+    final notices = <ReminderTask>[];
+
     for (final task in _tasks) {
       if (!task.isActive || task.alarmTriggered || task.triggerTime == null) {
         continue;
       }
-      if (!task.triggerTime!.isAfter(now)) {
-        // Mark triggered so it doesn't loop every 2 seconds
-        final marked = task.copyWith(alarmTriggered: true, updatedAt: now);
-        db.upsertTask(marked);
-        _reloadFromDb();
+      final trigger = task.triggerTime!;
+      if (trigger.isAfter(now)) continue;
+      if (task.alertMode == AlertMode.silent) continue;
 
-        if (task.alertMode == AlertMode.call) {
-          await triggerCallAlarmForTask(marked);
-          return;
-        } else if (task.alertMode == AlertMode.notice) {
-          await nativeBridge.showStandardNotice(
-            title: '${task.source.label(zh: _settings.isZh)} · ${task.title}',
-            body: task.remark.isNotEmpty ? task.remark : task.originalMessage,
-            taskId: task.id,
-          );
-          if (_settings.effectiveAutoSpeak && Platform.isWindows) {
-            await speakTaskAloud(marked);
-          }
-          notifyListeners();
-        }
+      final lateBy = now.difference(trigger);
+      if (lateBy > missedAlarmGrace) {
+        missed.add(task);
+        continue;
+      }
+      if (_isAndroid && lateBy < androidNativeFallbackDelay) {
+        // Give the system alarm a chance to ring and report back first.
+        continue;
+      }
+      if (task.alertMode == AlertMode.call) {
+        toRing ??= task;
+      } else if (task.alertMode == AlertMode.notice) {
+        notices.add(task);
       }
     }
+
+    if (missed.isEmpty && toRing == null && notices.isEmpty) return;
+
+    for (final task in [...missed, ...notices, ?toRing]) {
+      db.upsertTask(task.copyWith(alarmTriggered: true, updatedAt: now));
+    }
+    _reloadFromDb();
+
+    if (missed.isNotEmpty) {
+      await _showMissedRemindersNotice(missed);
+    }
+
+    for (final task in notices) {
+      await nativeBridge.showStandardNotice(
+        title: '${task.source.label(zh: _settings.isZh)} · ${task.title}',
+        body: task.remark.isNotEmpty ? task.remark : task.originalMessage,
+        taskId: task.id,
+      );
+      if (_settings.effectiveAutoSpeak && Platform.isWindows) {
+        await speakTaskAloud(task);
+      }
+    }
+
+    if (toRing != null) {
+      await triggerCallAlarmForTask(
+        toRing.copyWith(alarmTriggered: true, updatedAt: now),
+      );
+    }
+    notifyListeners();
+  }
+
+  bool get _isAndroid => Platform.isAndroid;
+
+  Future<void> _showMissedRemindersNotice(List<ReminderTask> missed) async {
+    final zh = _settings.isZh;
+    final titles = missed.take(5).map((t) => '• ${t.title}').join('\n');
+    final more = missed.length > 5
+        ? (zh ? '\n…还有 ${missed.length - 5} 条' : '\n…and ${missed.length - 5} more')
+        : '';
+    _statusBanner = zh
+        ? '你错过了 ${missed.length} 条提醒'
+        : 'You missed ${missed.length} reminder${missed.length == 1 ? '' : 's'}';
+    await nativeBridge.showStandardNotice(
+      title: zh
+          ? '错过了 ${missed.length} 条提醒'
+          : 'You missed ${missed.length} reminder${missed.length == 1 ? '' : 's'}',
+      body: '$titles$more',
+      taskId: 'missed-summary',
+    );
+  }
+
+  void _clearActiveCall() {
+    _activeCallTask = null;
+    _callTimeoutTimer?.cancel();
+    _callTimeoutTimer = null;
+  }
+
+  /// Called when an in-app (Windows) call alarm has rung for [callRingTimeout]
+  /// with no answer: stop ringing and snooze, up to [maxAutoSnoozes] times.
+  Future<void> _onCallRingTimeout(String taskId) async {
+    if (_activeCallTask?.id != taskId) return;
+    if (taskId.startsWith('demo-call-')) {
+      await stopActiveCallOverlay();
+      return;
+    }
+    final count = (_autoSnoozeCounts[taskId] ?? 0) + 1;
+    if (count > maxAutoSnoozes) {
+      _autoSnoozeCounts.remove(taskId);
+      final task = _activeCallTask!;
+      _clearActiveCall();
+      await nativeBridge.stopCallAlert();
+      await _showMissedRemindersNotice([task]);
+      notifyListeners();
+      return;
+    }
+    _autoSnoozeCounts[taskId] = count;
+    await snoozeTask(taskId, autoSnoozeDelay, userInitiated: false);
   }
 
   /// Immediately rings the full-screen Call-Style Alarm for a task.
@@ -970,9 +1108,15 @@ class AppController extends ChangeNotifier {
   Future<void> triggerCallAlarmForTask(ReminderTask task) async {
     if (!Platform.isAndroid) {
       _activeCallTask = task;
+      _callTimeoutTimer?.cancel();
+      _callTimeoutTimer = Timer(
+        callRingTimeout,
+        () => _onCallRingTimeout(task.id),
+      );
       notifyListeners();
     } else {
-      _activeCallTask = null;
+      // The native CallAlarmActivity handles its own ring timeout.
+      _clearActiveCall();
       notifyListeners();
     }
 
@@ -1042,7 +1186,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> stopActiveCallOverlay() async {
-    _activeCallTask = null;
+    _clearActiveCall();
     await nativeBridge.stopCallAlert();
     notifyListeners();
   }

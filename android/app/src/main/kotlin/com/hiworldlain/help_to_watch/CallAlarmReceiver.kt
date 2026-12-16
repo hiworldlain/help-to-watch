@@ -122,6 +122,12 @@ class CallAlarmReceiver : BroadcastReceiver() {
 
         NativeEventStore.removeAlarmRecord(context, taskId)
         ensureChannels(context)
+        // Tell the Flutter side this reminder already rang, so its in-app
+        // fallback scheduler doesn't ring it a second time.
+        NativeEventStore.dispatchOrBuffer(
+            context,
+            mapOf("type" to "alarm_fired", "taskId" to taskId)
+        )
 
         if (!isCallStyle) {
             showStandardNotification(

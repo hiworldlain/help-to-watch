@@ -26,6 +26,10 @@ class PlatformPermissionStatus {
   final bool notificationListenerEnabled;
   final bool postNotificationsGranted;
   final bool exactAlarmGranted;
+
+  /// Android 14+: whether the call-style alarm may take over the screen.
+  /// When false it falls back to a heads-up notification.
+  final bool fullScreenIntentGranted;
   final bool batteryOptimizationIgnored;
   final bool canInstallPackages;
   final bool windowsBridgeReady;
@@ -36,6 +40,7 @@ class PlatformPermissionStatus {
     this.notificationListenerEnabled = false,
     this.postNotificationsGranted = true,
     this.exactAlarmGranted = true,
+    this.fullScreenIntentGranted = true,
     this.batteryOptimizationIgnored = false,
     this.canInstallPackages = true,
     this.windowsBridgeReady = false,
@@ -49,6 +54,7 @@ class PlatformPermissionStatus {
       notificationListenerEnabled: map['notificationListenerEnabled'] == true,
       postNotificationsGranted: map['postNotificationsGranted'] != false,
       exactAlarmGranted: map['exactAlarmGranted'] != false,
+      fullScreenIntentGranted: map['fullScreenIntentGranted'] != false,
       batteryOptimizationIgnored: map['batteryOptimizationIgnored'] == true,
       canInstallPackages: map['canInstallPackages'] != false,
       windowsBridgeReady: map['windowsBridgeReady'] == true,

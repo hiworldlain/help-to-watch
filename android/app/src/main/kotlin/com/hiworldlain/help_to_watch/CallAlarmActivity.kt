@@ -42,6 +42,20 @@ import java.util.Locale
 class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 
     private val handler = Handler(Looper.getMainLooper())
+
+    companion object {
+        /** Stop ringing and auto-snooze after this long with no answer. */
+        private const val RING_TIMEOUT_MS = 60_000L
+        private const val AUTO_SNOOZE_MINUTES = 5
+        /** After this many unanswered auto-snoozes, give up and leave a missed notice. */
+        private const val MAX_AUTO_SNOOZES = 3
+    }
+
+    private val timeoutHandler = Handler(Looper.getMainLooper())
+    private val ringTimeout = Runnable { onRingTimeout() }
+    private var rawPayload: JSONObject = JSONObject()
+    private var autoSnoozeCount: Int = 0
+
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private var tts: TextToSpeech? = null
@@ -117,12 +131,35 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 tts = TextToSpeech(this, this)
             }
         }
+        restartRingTimeout()
+    }
+
+    private fun restartRingTimeout() {
+        timeoutHandler.removeCallbacks(ringTimeout)
+        timeoutHandler.postDelayed(ringTimeout, RING_TIMEOUT_MS)
+    }
+
+    private fun onRingTimeout() {
+        if (isFinishing) return
+        if (autoSnoozeCount < MAX_AUTO_SNOOZES) {
+            dispatchAction("snooze", minutes = AUTO_SNOOZE_MINUTES, autoSnooze = true)
+        } else {
+            stopAllAudio()
+            CallAlarmReceiver.showStandardNotification(
+                applicationContext,
+                if (languageCode == "zh") "未接提醒 · $titleText" else "Missed reminder · $titleText",
+                if (remarkText.isNotEmpty()) remarkText else titleText,
+                taskId
+            )
+        }
+        finish()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         parsePayload(intent)
         buildUi()
+        restartRingTimeout()
     }
 
     private fun parsePayload(intent: Intent) {
@@ -132,6 +169,8 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         } catch (_: Throwable) {
             JSONObject()
         }
+        rawPayload = obj
+        autoSnoozeCount = obj.optInt("autoSnoozeCount", 0)
         taskId = obj.optString("taskId", "")
         titleText = obj.optString("title", "Help to Watch Reminder")
         remarkText = obj.optString("remark", "")
@@ -466,7 +505,8 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun dispatchAction(action: String, minutes: Int? = null) {
+    private fun dispatchAction(action: String, minutes: Int? = null, autoSnooze: Boolean = false) {
+        timeoutHandler.removeCallbacks(ringTimeout)
         stopAllAudio()
         if (taskId.isNotEmpty()) {
             val map = mutableMapOf<String, Any?>(
@@ -475,6 +515,19 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 "taskId" to taskId
             )
             if (minutes != null) map["minutes"] = minutes
+            if (action == "snooze" && minutes != null && !taskId.startsWith("demo-call-")) {
+                // Re-arm the system alarm right here, so the snooze still rings
+                // even if the Flutter side isn't running to reschedule it.
+                val untilMs = System.currentTimeMillis() + minutes * 60_000L
+                map["snoozeUntilMs"] = untilMs
+                try {
+                    val next = JSONObject(rawPayload.toString())
+                    next.put("triggerAtMs", untilMs)
+                    next.put("isCallStyle", true)
+                    next.put("autoSnoozeCount", if (autoSnooze) autoSnoozeCount + 1 else 0)
+                    NativeEventStore.scheduleAlarmOnSystem(applicationContext, next)
+                } catch (_: Throwable) {}
+            }
             NativeEventStore.dispatchOrBuffer(applicationContext, map)
         }
     }
@@ -756,6 +809,7 @@ class CallAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        timeoutHandler.removeCallbacks(ringTimeout)
         stopAllAudio()
         super.onDestroy()
     }
