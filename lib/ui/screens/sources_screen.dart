@@ -627,7 +627,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
                     subtitle: Text(
                       c.lanSync.isServerRunning
                           ? '${s.active} (:${c.lanSync.activePort})'
-                          : s.disabled,
+                          : (st.lanSyncServerEnabled && c.lanServerError != null
+                              ? c.lanServerError!
+                              : s.disabled),
                     ),
                     value: st.lanSyncServerEnabled,
                     onChanged: (v) => c.updateSettings(

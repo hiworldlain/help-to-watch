@@ -191,7 +191,7 @@ class AppSettings {
     this.ttsVoice = 'nova',
     this.lanSyncServerEnabled = false,
     this.lanSyncPort = 58721,
-    this.lanSyncToken = '847291',
+    this.lanSyncToken = '', // a random PIN is generated on first launch
     this.lanSyncPushEnabled = false,
     this.lanSyncTargetHost = '',
     this.lanSyncTargetPort = 58721,
@@ -439,7 +439,7 @@ class AppSettings {
         ttsVoice: map['ttsVoice'] as String? ?? 'nova',
         lanSyncServerEnabled: map['lanSyncServerEnabled'] as bool? ?? false,
         lanSyncPort: (map['lanSyncPort'] as num?)?.toInt() ?? 58721,
-        lanSyncToken: map['lanSyncToken'] as String? ?? '847291',
+        lanSyncToken: map['lanSyncToken'] as String? ?? '',
         lanSyncPushEnabled: map['lanSyncPushEnabled'] as bool? ?? false,
         lanSyncTargetHost: map['lanSyncTargetHost'] as String? ?? '',
         lanSyncTargetPort:

@@ -43,6 +43,7 @@ dependencies:
   intl: ^0.20.3
   sqlite3: ^3.9.3
   crypto: ^3.0.8
+  flutter_secure_storage: ^11.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
