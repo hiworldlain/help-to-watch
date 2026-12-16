@@ -1,39 +1,24 @@
 package com.hiworldlain.help_to_watch
 
 import android.Manifest
-import android.app.AlarmManager
-import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.PowerManager
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
-import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 
 class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
-    private val methodChannelName = "com.hiworldlain.help_to_watch/native"
-    private val eventChannelName = "com.hiworldlain.help_to_watch/events"
-
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var eventSink: EventChannel.EventSink? = null
-    private var myLiveSink: ((Map<String, Any?>) -> Unit)? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeak: Triple<String, String, String>? = null
@@ -58,33 +43,23 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         super.onPause()
     }
 
+    /**
+     * Use the app-wide engine (see BackgroundEngine), which may already be
+     * running because a notification arrived while the app was closed.
+     */
+    override fun provideFlutterEngine(context: Context): FlutterEngine =
+        BackgroundEngine.getOrStart(context)
+
+    /** Keep the engine (and message capture) running after this screen closes. */
+    override fun shouldDestroyEngineWithHost(): Boolean = false
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         CallAlarmReceiver.ensureChannels(applicationContext)
-        tts = TextToSpeech(applicationContext, this)
+        if (tts == null) tts = TextToSpeech(applicationContext, this)
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, methodChannelName)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BackgroundEngine.METHOD_CHANNEL)
             .setMethodCallHandler { call, result -> handleMethodCall(call, result) }
-
-        EventChannel(flutterEngine.dartExecutor.binaryMessenger, eventChannelName)
-            .setStreamHandler(object : EventChannel.StreamHandler {
-                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                    eventSink = events
-                    val sinkFn: (Map<String, Any?>) -> Unit = { event ->
-                        mainHandler.post {
-                            eventSink?.success(event)
-                        }
-                    }
-                    myLiveSink = sinkFn
-                    NativeEventStore.liveSink = sinkFn
-                }
-
-                override fun onCancel(arguments: Any?) {
-                    eventSink = null
-                    NativeEventStore.clearLiveSinkIfMatches(myLiveSink)
-                    myLiveSink = null
-                }
-            })
 
         handleIncomingIntent(intent)
     }
@@ -124,16 +99,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getStatus" -> {
-                result.success(
-                    mapOf(
-                        "notificationListenerEnabled" to isNotificationListenerEnabled(),
-                        "postNotificationsGranted" to isPostNotificationsGranted(),
-                        "exactAlarmGranted" to isExactAlarmGranted(),
-                        "fullScreenIntentGranted" to isFullScreenIntentGranted(),
-                        "batteryOptimizationIgnored" to isBatteryOptimizationIgnored(),
-                        "canInstallPackages" to canInstallPackages()
-                    )
-                )
+                result.success(AndroidStatus.statusMap(this))
             }
 
             "getTtsDiagnostics" -> {
@@ -207,23 +173,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             }
 
             "scheduleAlarm" -> {
-                val payload = JSONObject().apply {
-                    put("taskId", call.argument<String>("taskId") ?: "")
-                    put("title", call.argument<String>("title") ?: "")
-                    put("remark", call.argument<String>("remark") ?: "")
-                    put("originalMessage", call.argument<String>("originalMessage") ?: "")
-                    put("eventTimeText", call.argument<String>("eventTimeText") ?: "")
-                    put("spokenText", call.argument<String>("spokenText") ?: "")
-                    put("spokenLang", call.argument<String>("spokenLang") ?: "en")
-                    put("sourceLabel", call.argument<String>("sourceLabel") ?: "")
-                    put("sender", call.argument<String>("sender") ?: "")
-                    put("triggerAtMs", (call.argument<Number>("triggerAtMs") ?: 0L).toLong())
-                    put("isCallStyle", call.argument<Boolean>("isCallStyle") ?: true)
-                    put("playRingtone", call.argument<Boolean>("playRingtone") ?: true)
-                    put("speakAloud", call.argument<Boolean>("speakAloud") ?: true)
-                    put("vibrate", call.argument<Boolean>("vibrate") ?: true)
-                    put("languageCode", call.argument<String>("languageCode") ?: "en")
-                }
+                val payload = HeadlessMethodHandler.alarmPayload(call)
                 NativeEventStore.scheduleAlarmOnSystem(applicationContext, payload)
                 result.success(true)
             }
@@ -237,22 +187,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             }
 
             "triggerCallNow" -> {
-                val payload = JSONObject().apply {
-                    put("taskId", call.argument<String>("taskId") ?: "demo")
-                    put("title", call.argument<String>("title") ?: "Help to Watch Reminder")
-                    put("remark", call.argument<String>("remark") ?: "")
-                    put("originalMessage", call.argument<String>("originalMessage") ?: "")
-                    put("eventTimeText", call.argument<String>("eventTimeText") ?: "")
-                    put("spokenText", call.argument<String>("spokenText") ?: "")
-                    put("spokenLang", call.argument<String>("spokenLang") ?: "en")
-                    put("neuralAudioPath", call.argument<String>("neuralAudioPath") ?: "")
-                    put("sourceLabel", call.argument<String>("sourceLabel") ?: "Message")
-                    put("sender", call.argument<String>("sender") ?: "")
-                    put("playRingtone", call.argument<Boolean>("playRingtone") ?: true)
-                    put("speakAloud", call.argument<Boolean>("speakAloud") ?: true)
-                    put("vibrate", call.argument<Boolean>("vibrate") ?: true)
-                    put("languageCode", call.argument<String>("languageCode") ?: "en")
-                }
+                val payload = HeadlessMethodHandler.callPayload(call)
                 val callIntent = Intent(this, CallAlarmActivity::class.java).apply {
                     putExtra("payload", payload.toString())
                 }
@@ -344,12 +279,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             }
 
             "requestRebindNotificationListener" -> {
-                try {
-                    if (isNotificationListenerEnabled()) {
-                        val cn = ComponentName(applicationContext, MessageNotificationListener::class.java)
-                        android.service.notification.NotificationListenerService.requestRebind(cn)
-                    }
-                } catch (_: Throwable) {}
+                HeadlessMethodHandler.requestRebind(applicationContext)
                 result.success(true)
             }
 
@@ -465,54 +395,10 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         )
     }
 
-    private fun isNotificationListenerEnabled(): Boolean {
-        val cn = ComponentName(applicationContext, MessageNotificationListener::class.java)
-        val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
-        return flat.contains(cn.flattenToString()) || flat.contains(cn.flattenToShortString())
-    }
-
-    private fun isPostNotificationsGranted(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
-
-    private fun isExactAlarmGranted(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            am.canScheduleExactAlarms()
-        } else {
-            true
-        }
-    }
-
-    /**
-     * Android 14+ lets the user (or the phone maker) turn off full-screen alerts.
-     * Without it the call-style alarm only shows as a heads-up notification.
-     */
-    private fun isFullScreenIntentGranted(): Boolean {
-        return if (Build.VERSION.SDK_INT >= 34) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.canUseFullScreenIntent()
-        } else {
-            true
-        }
-    }
-
-    private fun isBatteryOptimizationIgnored(): Boolean {
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        return pm.isIgnoringBatteryOptimizations(packageName)
-    }
-
-    private fun canInstallPackages(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            packageManager.canRequestPackageInstalls()
-        } else {
-            true
-        }
-    }
+    private fun isNotificationListenerEnabled() = AndroidStatus.isNotificationListenerEnabled(this)
+    private fun isExactAlarmGranted() = AndroidStatus.isExactAlarmGranted(this)
+    private fun isFullScreenIntentGranted() = AndroidStatus.isFullScreenIntentGranted(this)
+    private fun canInstallPackages() = AndroidStatus.canInstallPackages(this)
 
     private fun openUnknownAppSourcesSettings(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -550,9 +436,14 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        // The engine outlives this screen: hand native calls to the
+        // screen-less handler so background capture keeps working.
+        BackgroundEngine.useHeadlessHandler(flutterEngine, applicationContext)
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun onDestroy() {
-        NativeEventStore.clearLiveSinkIfMatches(myLiveSink)
-        myLiveSink = null
         try {
             mediaPlayer?.release()
             mediaPlayer = null
