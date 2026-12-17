@@ -73,13 +73,6 @@ class WindowsToastReader {
     );
   }
 
-  /// Checks whether the Windows Notification database exists on this machine.
-  bool get isAvailable {
-    final path = defaultDbPath;
-    if (path == null) return false;
-    return File(path).existsSync();
-  }
-
   /// Polls new Windows Toast notifications arrived since the last check.
   Future<List<WindowsToastItem>> pollNewNotifications({
     Set<MessageSource>? enabledSources,

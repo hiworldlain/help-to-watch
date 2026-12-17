@@ -206,11 +206,6 @@ class ImapEmailService {
     return bytes;
   }
 
-  /// Decodes MIME Quoted-Printable text into UTF-8 String.
-  static String decodeQuotedPrintable(String input) {
-    return utf8.decode(quotedPrintableBytes(input), allowMalformed: true);
-  }
-
   static const _months = {
     'jan': 1,
     'feb': 2,
