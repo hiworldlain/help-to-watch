@@ -104,7 +104,13 @@ class SectionCard extends StatelessWidget {
   final String title;
   final IconData? icon;
   final Color? iconColor;
+
+  /// Shown before the title instead of [icon].
+  final Widget? leading;
   final String? description;
+
+  /// Space between the header and [children].
+  final double gap;
   final List<Widget> children;
 
   const SectionCard({
@@ -112,7 +118,9 @@ class SectionCard extends StatelessWidget {
     required this.title,
     this.icon,
     this.iconColor,
+    this.leading,
     this.description,
+    this.gap = 12,
     required this.children,
   });
 
@@ -127,13 +135,15 @@ class SectionCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                if (icon != null) ...[
-                  Icon(icon, color: iconColor),
+                if (leading != null || icon != null) ...[
+                  leading ?? Icon(icon, color: iconColor),
                   const SizedBox(width: 8),
                 ],
                 Expanded(
                   child: Text(
                     title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: text.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -145,7 +155,7 @@ class SectionCard extends StatelessWidget {
               const SizedBox(height: 6),
               Text(description!, style: text.bodySmall),
             ],
-            const SizedBox(height: 12),
+            SizedBox(height: gap),
             ...children,
           ],
         ),
