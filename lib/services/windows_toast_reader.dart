@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
@@ -164,7 +165,7 @@ class WindowsToastReader {
 
         // Skip unrelated Windows system toasts unless they match a monitored platform
         if (source == MessageSource.other) continue;
-        if (enabledSources != null && !enabledSources.contains(source)) continue;
+        if (enabledSources?.contains(source) == false) continue;
 
         final sender = parsedTexts.first;
         // Skip the app's own reminder pop-ups (e.g. "WeChat · Meeting").
@@ -174,7 +175,8 @@ class WindowsToastReader {
             : parsedTexts.first;
 
         final arrivalTicks = (row['ArrivalTime'] as num?)?.toInt();
-        final arrivalTime = _windowsFileTimeToDateTime(arrivalTicks) ?? DateTime.now();
+        final arrivalTime =
+            _windowsFileTimeToDateTime(arrivalTicks) ?? DateTime.now();
         final since = _catchUpSince;
         if (since != null && arrivalTime.isBefore(since)) continue;
 

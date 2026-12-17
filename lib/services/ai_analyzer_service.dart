@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 import '../models/app_settings.dart';
@@ -24,7 +25,8 @@ class AiAnalyzerService {
     if (!settings.isAiConfigured) return null;
 
     final now = referenceTime ?? DateTime.now();
-    final systemPrompt = '''
+    final systemPrompt =
+        '''
 You are an executive assistant inside "Help to Watch".
 Analyze the incoming message from ${source.label()} and return ONLY valid JSON (no markdown fences) with this schema:
 {
@@ -44,7 +46,8 @@ Rules:
 - Use "notice" for normal useful reminders (score >= ${settings.noticeThresholdScore}).
 ''';
 
-    final userPrompt = '''
+    final userPrompt =
+        '''
 Platform: ${source.label()}
 Sender: $sender
 Subject: $subject
@@ -69,7 +72,9 @@ $body
     if (!settings.isAiConfigured) {
       return (
         false,
-        settings.isZh ? '请先选择 AI 服务商并填写 API Key' : 'Please select an AI provider and enter an API Key first.',
+        settings.isZh
+            ? '请先选择 AI 服务商并填写 API Key'
+            : 'Please select an AI provider and enter an API Key first.',
       );
     }
     try {
@@ -90,9 +95,7 @@ $body
       }
       return (
         false,
-        settings.isZh
-            ? 'AI 返回了无法解析的响应，请检查模型名称与 API Key。'
-            : 'AI returned an unparseable response. Please verify model name & API key.',
+        settings.isZh ? 'AI 返回了无法解析的响应，请检查模型名称与 API Key。' : 'AI returned an unparseable response. Please verify model name & API key.',
       );
     } catch (e) {
       return (false, 'Error: $e');
@@ -106,9 +109,7 @@ $body
   ) async {
     final base = settings.effectiveBaseUrl.replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.parse('$base/chat/completions');
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
+    final headers = <String, String>{'Content-Type': 'application/json'};
     if (settings.aiApiKey.trim().isNotEmpty) {
       headers['Authorization'] = 'Bearer ${settings.aiApiKey.trim()}';
     }
@@ -129,10 +130,13 @@ $body
         .timeout(const Duration(seconds: 15));
 
     if (response.statusCode < 200 || response.statusCode >= 300) return null;
-    final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    final data =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     final choices = data['choices'] as List?;
     if (choices == null || choices.isEmpty) return null;
-    final msg = (choices.first as Map<String, dynamic>)['message'] as Map<String, dynamic>?;
+    final msg =
+        (choices.first as Map<String, dynamic>)['message']
+            as Map<String, dynamic>?;
     return msg?['content'] as String?;
   }
 
@@ -168,10 +172,13 @@ $body
         .timeout(const Duration(seconds: 15));
 
     if (response.statusCode < 200 || response.statusCode >= 300) return null;
-    final data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    final data =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     final candidates = data['candidates'] as List?;
     if (candidates == null || candidates.isEmpty) return null;
-    final content = (candidates.first as Map<String, dynamic>)['content'] as Map<String, dynamic>?;
+    final content =
+        (candidates.first as Map<String, dynamic>)['content']
+            as Map<String, dynamic>?;
     final parts = content?['parts'] as List?;
     if (parts == null || parts.isEmpty) return null;
     return (parts.first as Map<String, dynamic>)['text'] as String?;
@@ -184,7 +191,8 @@ $body
   ) {
     // Strip markdown code fences if present
     var cleaned = rawText.trim();
-    final fenceMatch = RegExp(r'```(?:json)?\s*([\s\S]*?)```').firstMatch(cleaned);
+    final fenceMatch = RegExp(r'```(?:json)?\s*([\s\S]*?)```')
+        .firstMatch(cleaned);
     if (fenceMatch != null) {
       cleaned = fenceMatch.group(1)!.trim();
     } else {
@@ -197,7 +205,10 @@ $body
 
     final map = jsonDecode(cleaned) as Map<String, dynamic>;
     final isUseful = map['is_useful'] as bool? ?? false;
-    final score = ((map['importance_score'] as num?)?.toInt() ?? 0).clamp(0, 100);
+    final score = ((map['importance_score'] as num?)?.toInt() ?? 0).clamp(
+      0,
+      100,
+    );
     final alertMode = AlertMode.fromId(map['alert_mode'] as String?);
     final category = TaskCategory.fromId(map['category'] as String?);
     final title = (map['task_title'] as String? ?? '').trim();

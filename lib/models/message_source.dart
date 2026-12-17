@@ -134,7 +134,11 @@ enum MessageSource {
       case MessageSource.wechat:
         return ['com.tencent.mm', 'com.tencent.wework'];
       case MessageSource.qq:
-        return ['com.tencent.mobileqq', 'com.tencent.tim', 'com.tencent.qqlite'];
+        return [
+          'com.tencent.mobileqq',
+          'com.tencent.tim',
+          'com.tencent.qqlite',
+        ];
       case MessageSource.whatsapp:
         return ['com.whatsapp', 'com.whatsapp.w4b'];
       case MessageSource.instagram:
