@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
@@ -93,8 +94,8 @@ class AppUpdaterService {
   AppUpdaterService({
     http.Client? client,
     Future<Directory> Function()? tempDirProvider,
-  })  : _client = client ?? http.Client(),
-        _tempDirProvider = tempDirProvider ?? getTemporaryDirectory;
+  }) : _client = client ?? http.Client(),
+       _tempDirProvider = tempDirProvider ?? getTemporaryDirectory;
 
   /// Downloads and verifies an update package, emitting progress updates along the way.
   Future<File> downloadAndVerifyPackage({
@@ -119,7 +120,8 @@ class AppUpdaterService {
 
     // Resolve optional remote SHA-256 checksum from sibling SHA256SUMS.txt
     String? resolvedSha256 = expectedSha256?.trim().toLowerCase();
-    if ((resolvedSha256 == null || resolvedSha256.isEmpty) && checkRemoteSha256) {
+    if ((resolvedSha256 == null || resolvedSha256.isEmpty) &&
+        checkRemoteSha256) {
       final sumsUrl = sha256SumsUrl ?? deriveSha256SumsUrl(downloadUrl);
       if (sumsUrl != null) {
         resolvedSha256 = await _tryFetchRemoteSha256(sumsUrl, safeName);
@@ -135,7 +137,8 @@ class AppUpdaterService {
     // Reuse already-downloaded verified package if present (e.g. after Android permission grant)
     if (await finalFile.exists()) {
       final existingLen = await finalFile.length();
-      if (existingLen > 64 && await _hasValidBinaryHeader(finalFile, safeName)) {
+      if (existingLen > 64 &&
+          await _hasValidBinaryHeader(finalFile, safeName)) {
         if (resolvedSha256 == null ||
             (await computeFileSha256(finalFile)) == resolvedSha256) {
           onProgress?.call(
@@ -264,10 +267,7 @@ class AppUpdaterService {
     return partFile.rename(finalFile.path);
   }
 
-  Future<String?> _tryFetchRemoteSha256(
-    String sumsUrl,
-    String fileName,
-  ) async {
+  Future<String?> _tryFetchRemoteSha256(String sumsUrl, String fileName) async {
     try {
       final resp = await _client
           .get(
@@ -294,7 +294,10 @@ class AppUpdaterService {
     final uri = Uri.tryParse(downloadUrl.trim());
     if (uri == null || uri.pathSegments.length < 2) return null;
     if (!uri.path.contains('/releases/download/')) return null;
-    final parentSegments = uri.pathSegments.sublist(0, uri.pathSegments.length - 1);
+    final parentSegments = uri.pathSegments.sublist(
+      0,
+      uri.pathSegments.length - 1,
+    );
     return uri
         .replace(
           pathSegments: [...parentSegments, 'SHA256SUMS.txt'],

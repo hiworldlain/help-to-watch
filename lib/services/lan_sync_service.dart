@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+
 import 'package:http/http.dart' as http;
 
 import '../models/captured_message.dart';
@@ -71,10 +72,7 @@ class LanSyncService {
       );
     } catch (e) {
       _server = null;
-      return (
-        false,
-        zh ? '无法启动端口 $port：$e' : 'Failed to bind port $port: $e',
-      );
+      return (false, zh ? '无法启动端口 $port：$e' : 'Failed to bind port $port: $e');
     }
   }
 
@@ -95,7 +93,12 @@ class LanSyncService {
         request.response
           ..statusCode = HttpStatus.tooManyRequests
           ..headers.contentType = ContentType.json
-          ..write(jsonEncode({'ok': false, 'error': 'Too many wrong PINs, try again later'}));
+          ..write(
+            jsonEncode({
+              'ok': false,
+              'error': 'Too many wrong PINs, try again later',
+            }),
+          );
         await request.response.close();
         return;
       }
@@ -120,12 +123,14 @@ class LanSyncService {
         request.response
           ..statusCode = HttpStatus.ok
           ..headers.contentType = ContentType.json
-          ..write(jsonEncode({
-            'ok': true,
-            'app': 'help_to_watch',
-            'platform': Platform.operatingSystem,
-            'timestamp': DateTime.now().millisecondsSinceEpoch,
-          }));
+          ..write(
+            jsonEncode({
+              'ok': true,
+              'app': 'help_to_watch',
+              'platform': Platform.operatingSystem,
+              'timestamp': DateTime.now().millisecondsSinceEpoch,
+            }),
+          );
         await request.response.close();
         return;
       }
@@ -205,7 +210,10 @@ class LanSyncService {
   }) async {
     final host = targetHost.trim();
     if (host.isEmpty) {
-      return (false, zh ? '请输入电脑的局域网 IP 地址' : 'Please enter the PC LAN IP address');
+      return (
+        false,
+        zh ? '请输入电脑的局域网 IP 地址' : 'Please enter the PC LAN IP address',
+      );
     }
     try {
       final uri = Uri.parse('http://$host:$targetPort/api/ping');
@@ -217,7 +225,9 @@ class LanSyncService {
         final plat = data['platform'] ?? 'peer';
         return (
           true,
-          zh ? '局域网连接成功！目标设备：$plat' : 'LAN Sync connected! Peer platform: $plat',
+          zh
+              ? '局域网连接成功！目标设备：$plat'
+              : 'LAN Sync connected! Peer platform: $plat',
         );
       }
       if (resp.statusCode == 401) {
@@ -226,14 +236,18 @@ class LanSyncService {
       if (resp.statusCode == 429) {
         return (
           false,
-          zh ? 'PIN 错误次数过多，请 10 分钟后再试' : 'Too many wrong PINs. Try again in 10 minutes.',
+          zh
+              ? 'PIN 错误次数过多，请 10 分钟后再试'
+              : 'Too many wrong PINs. Try again in 10 minutes.',
         );
       }
       return (false, 'HTTP ${resp.statusCode}');
     } catch (e) {
       return (
         false,
-        zh ? '无法连接到 $host:$targetPort（请确保在同一 Wi-Fi 且防火墙允许）' : 'Cannot reach $host:$targetPort ($e)',
+        zh
+            ? '无法连接到 $host:$targetPort（请确保在同一 Wi-Fi 且防火墙允许）'
+            : 'Cannot reach $host:$targetPort ($e)',
       );
     }
   }

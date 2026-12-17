@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -73,7 +74,8 @@ class RingtoneGenerator {
         final tremolo = 0.78 + 0.22 * math.sin(2 * math.pi * 18.0 * burstT);
         final freqA = burstT < 0.27 ? 659.25 : 783.99; // E5 -> G5
         final freqB = burstT < 0.27 ? 880.00 : 1046.50; // A5 -> C6
-        sample = env *
+        sample =
+            env *
             tremolo *
             0.35 *
             (0.6 * math.sin(2 * math.pi * freqA * t) +

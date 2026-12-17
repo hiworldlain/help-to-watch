@@ -2,7 +2,7 @@ import 'message_source.dart';
 
 /// How the reminder alerts the user when due.
 enum AlertMode {
-  call,   // Full-screen incoming-call style ringing alarm + voice readout
+  call, // Full-screen incoming-call style ringing alarm + voice readout
   notice, // High-priority notification + alert chime
   silent; // Saved as remark / checklist item without ringing
 
@@ -75,10 +75,11 @@ class ReminderTask {
   final String sender;
   final String originalMessage;
   final String? sourceMessageId;
-  final DateTime? eventTime;     // The actual event/deadline time mentioned in the message
-  final DateTime? triggerTime;   // When the alarm/notice should ring (e.g. eventTime - leadMinutes)
+  final DateTime?
+  eventTime; // The actual event/deadline time mentioned in the message
+  final DateTime? triggerTime; // When the alarm/notice should ring (e.g. eventTime - leadMinutes)
   final AlertMode alertMode;
-  final int importanceScore;     // 0..100
+  final int importanceScore; // 0..100
   final TaskCategory category;
   final TaskStatus status;
   final bool alarmTriggered;
@@ -104,7 +105,8 @@ class ReminderTask {
     required this.updatedAt,
   });
 
-  bool get isActive => status == TaskStatus.pending || status == TaskStatus.snoozed;
+  bool get isActive =>
+      status == TaskStatus.pending || status == TaskStatus.snoozed;
 
   bool get isDueNow {
     if (!isActive || alarmTriggered || triggerTime == null) return false;
@@ -181,18 +183,24 @@ class ReminderTask {
       sender: map['sender'] as String? ?? '',
       originalMessage: map['original_message'] as String? ?? '',
       sourceMessageId: map['source_message_id'] as String?,
-      eventTime: eventMs != null ? DateTime.fromMillisecondsSinceEpoch(eventMs) : null,
-      triggerTime: triggerMs != null ? DateTime.fromMillisecondsSinceEpoch(triggerMs) : null,
+      eventTime: eventMs != null
+          ? DateTime.fromMillisecondsSinceEpoch(eventMs)
+          : null,
+      triggerTime: triggerMs != null
+          ? DateTime.fromMillisecondsSinceEpoch(triggerMs)
+          : null,
       alertMode: AlertMode.fromId(map['alert_mode'] as String?),
       importanceScore: (map['importance_score'] as num?)?.toInt() ?? 50,
       category: TaskCategory.fromId(map['category'] as String?),
       status: TaskStatus.fromId(map['status'] as String?),
       alarmTriggered: ((map['alarm_triggered'] as num?)?.toInt() ?? 0) == 1,
       createdAt: DateTime.fromMillisecondsSinceEpoch(
-        (map['created_at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        (map['created_at'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
       ),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(
-        (map['updated_at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        (map['updated_at'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
       ),
     );
   }

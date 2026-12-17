@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
@@ -62,7 +63,8 @@ class SpeechScriptBuilder {
     ReminderTask task, {
     required bool uiZh,
   }) {
-    final rawPool = '${task.title} ${task.remark} ${task.originalMessage}'.trim();
+    final rawPool = '${task.title} ${task.remark} ${task.originalMessage}'
+        .trim();
     final lang = detectLanguage(rawPool, fallback: uiZh ? 'zh' : 'en');
     final zh = lang == 'zh';
 
@@ -118,7 +120,10 @@ class SpeechScriptBuilder {
       }
     }
 
-    var combined = parts.join(zh ? '。' : '. ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    var combined = parts
+        .join(zh ? '。' : '. ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     if (combined.length > 420) {
       combined = '${combined.substring(0, 417)}...';
     }
@@ -154,9 +159,7 @@ class SpeechService {
 
     final base = settings.effectiveTtsBaseUrl.replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.parse('$base/audio/speech');
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
+    final headers = <String, String>{'Content-Type': 'application/json'};
     final key = settings.effectiveTtsApiKey;
     if (key.isNotEmpty) {
       headers['Authorization'] = 'Bearer $key';
@@ -176,7 +179,9 @@ class SpeechService {
           )
           .timeout(const Duration(seconds: 12));
 
-      if (resp.statusCode < 200 || resp.statusCode >= 300 || resp.bodyBytes.length < 100) {
+      if (resp.statusCode < 200 ||
+          resp.statusCode >= 300 ||
+          resp.bodyBytes.length < 100) {
         return null;
       }
 

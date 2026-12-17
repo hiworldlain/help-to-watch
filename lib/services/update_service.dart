@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:http/http.dart' as http;
 
 import '../core/app_info.dart';
@@ -46,7 +47,9 @@ class UpdateCheckResult {
 
   /// A checked installer for a newer release is ready to download and install.
   bool get canInstallInApp {
-    if (!hasReleaseUpdate || directDownloadUrl == null || sha256SumsUrl == null) {
+    if (!hasReleaseUpdate ||
+        directDownloadUrl == null ||
+        sha256SumsUrl == null) {
       return false;
     }
     final lower = directDownloadUrl!.toLowerCase();
@@ -67,8 +70,8 @@ class UpdateService {
   UpdateService({http.Client? client}) : _client = client ?? http.Client();
 
   static Uri get releasesApiUri => Uri.parse(
-        'https://api.github.com/repos/${AppInfo.repoOwner}/${AppInfo.repoName}/releases?per_page=20',
-      );
+    'https://api.github.com/repos/${AppInfo.repoOwner}/${AppInfo.repoName}/releases?per_page=20',
+  );
 
   Future<UpdateCheckResult> checkGitHub({
     UpdateChannel channel = UpdateChannel.stable,
@@ -78,26 +81,30 @@ class UpdateService {
     final currentVersion = currentVersionOverride ?? AppInfo.version;
     final platform = platformOverride ?? Platform.operatingSystem;
     UpdateCheckResult failed(String error) => UpdateCheckResult(
-          channel: channel,
-          currentVersion: currentVersion,
-          error: error,
-          checkedAt: DateTime.now(),
-        );
+      channel: channel,
+      currentVersion: currentVersion,
+      error: error,
+      checkedAt: DateTime.now(),
+    );
 
     final http.Response resp;
     try {
-      resp = await _client.get(
-        releasesApiUri,
-        headers: {
-          'Accept': 'application/vnd.github+json',
-          'User-Agent': 'HelpToWatch/$currentVersion',
-        },
-      ).timeout(const Duration(seconds: 10));
+      resp = await _client
+          .get(
+            releasesApiUri,
+            headers: {
+              'Accept': 'application/vnd.github+json',
+              'User-Agent': 'HelpToWatch/$currentVersion',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
     } catch (e) {
       return failed('Could not reach GitHub: $e');
     }
     if (resp.statusCode == 403 || resp.statusCode == 429) {
-      return failed('GitHub is limiting requests from this network (HTTP ${resp.statusCode}). Try again later.');
+      return failed(
+        'GitHub is limiting requests from this network (HTTP ${resp.statusCode}). Try again later.',
+      );
     }
     if (resp.statusCode != 200) {
       return failed('GitHub HTTP ${resp.statusCode}');
@@ -105,8 +112,9 @@ class UpdateService {
 
     final List<Map<String, dynamic>> releases;
     try {
-      releases = ((jsonDecode(utf8.decode(resp.bodyBytes)) as List?) ?? const [])
-          .cast<Map<String, dynamic>>();
+      releases =
+          ((jsonDecode(utf8.decode(resp.bodyBytes)) as List?) ?? const [])
+              .cast<Map<String, dynamic>>();
     } catch (e) {
       return failed('Unexpected reply from GitHub');
     }
@@ -127,8 +135,9 @@ class UpdateService {
     final sums = assets.where(
       (a) => (a['name'] as String? ?? '').toUpperCase() == 'SHA256SUMS.TXT',
     );
-    final sumsUrl =
-        sums.isEmpty ? null : sums.first['browser_download_url'] as String?;
+    final sumsUrl = sums.isEmpty
+        ? null
+        : sums.first['browser_download_url'] as String?;
 
     return UpdateCheckResult(
       channel: channel,
@@ -140,8 +149,9 @@ class UpdateService {
       directDownloadUrl: sumsUrl == null
           ? null
           : installer?['browser_download_url'] as String?,
-      directDownloadFileName:
-          sumsUrl == null ? null : installer?['name'] as String?,
+      directDownloadFileName: sumsUrl == null
+          ? null
+          : installer?['name'] as String?,
       sha256SumsUrl: sumsUrl,
       hasReleaseUpdate: compareVersions(tag, currentVersion) > 0,
       isBetaBuild: best['prerelease'] == true,
@@ -196,10 +206,7 @@ class UpdateService {
         .first
         .split('-')
         .first;
-    return clean
-        .split('.')
-        .map((part) => int.tryParse(part) ?? 0)
-        .toList();
+    return clean.split('.').map((part) => int.tryParse(part) ?? 0).toList();
   }
 
   static String? _extractPrerelease(String v) {
