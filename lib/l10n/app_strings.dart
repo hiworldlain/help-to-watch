@@ -16,7 +16,6 @@ class S {
   String get navSettings => zh ? '设置' : 'Settings';
 
   // Common actions
-  String get add => zh ? '新建' : 'Add';
   String get save => zh ? '保存' : 'Save';
   String get cancel => zh ? '取消' : 'Cancel';
   String get delete => zh ? '删除' : 'Delete';
@@ -24,27 +23,19 @@ class S {
   String get close => zh ? '关闭' : 'Close';
   String get test => zh ? '测试' : 'Test';
   String get refresh => zh ? '刷新' : 'Refresh';
-  String get syncNow => zh ? '立即同步' : 'Sync Now';
   String get all => zh ? '全部' : 'All';
   String get usefulOnly => zh ? '仅重要' : 'Useful Only';
   String get search =>
       zh ? '搜索消息、任务或备注...' : 'Search tasks, messages, or remarks...';
-  String get enabled => zh ? '已开启' : 'Enabled';
   String get disabled => zh ? '未开启' : 'Disabled';
   String get active => zh ? '运行中' : 'Active';
   String get ready => zh ? '就绪' : 'Ready';
-  String get pending => zh ? '待处理' : 'Pending';
-  String get done => zh ? '已完成' : 'Done';
-  String get snoozed => zh ? '已推迟' : 'Snoozed';
-  String get dismissed => zh ? '已忽略' : 'Dismissed';
-  String get confirm => zh ? '确认' : 'Confirm';
   String get copy => zh ? '复制' : 'Copy';
   String get copied => zh ? '已复制' : 'Copied';
 
   // Alert modes
   String get alertCall => zh ? '来电响铃提醒' : 'Call-Style Alarm';
   String get alertNotice => zh ? '通知提醒' : 'Notice Alert';
-  String get alertSilent => zh ? '仅备忘记录' : 'Remark Only';
 
   // Reminders screen
   String get newReminder => zh ? '新建提醒与备注' : 'New Reminder & Remark';
@@ -96,7 +87,6 @@ class S {
   // Call-Style Alarm Overlay
   String get incomingCallHeader =>
       zh ? '帮我看 · 重要日程来电提醒' : 'HELP TO WATCH · IMPORTANT REMINDER CALL';
-  String get ringing => zh ? '正在响铃提醒...' : 'Ringing reminder alarm...';
   String get acceptDone => zh ? '接听并标记完成' : 'Accept & Mark Done';
   String get answerAndRemark => zh ? '接听并修改备注' : 'Open & Edit Remark';
   String get snoozeCall => zh ? '稍后提醒' : 'Snooze';
@@ -110,7 +100,6 @@ class S {
       : 'No messages captured yet. Tap "Analyze / Paste" to test English & Chinese extraction instantly, or enable live watchers in Sources.';
   String get makeRemark => zh ? '设提醒/写备注' : 'Create Reminder & Remark';
   String get reanalyzeAi => zh ? 'AI 重新分析' : 'AI Re-analyze';
-  String get scoreLabel => zh ? '重要度' : 'Score';
   String get clearNoise => zh ? '清理低价值消息' : 'Clear Low-Priority';
 
   // Message tester sheet
@@ -236,8 +225,6 @@ class S {
       : 'Muted Noise Keywords (comma-separated, ignores spam)';
   String get callThresholdLabel =>
       zh ? '触发“来电响铃提醒”最低分数' : 'Call-Style Alarm Threshold Score';
-  String get noticeThresholdLabel =>
-      zh ? '触发“普通通知提醒”最低分数' : 'Notice Alert Threshold Score';
   String get leadMinutesLabel =>
       zh ? '默认提前提醒分钟数' : 'Default Advance Lead Time (min)';
 
@@ -266,10 +253,6 @@ class S {
       : 'Off mode suppresses ringtone, vibration, and auto speech; only the full-screen reminder card appears.';
   String get voiceReadoutLabel =>
       zh ? '响铃时语音播报任务和备注 (TTS)' : 'Read task & remark aloud during alarm (TTS)';
-  String get vibrationLabel =>
-      zh ? '响铃震动（Android）' : 'Vibrate while ringing (Android)';
-  String get snoozeMinutesLabel =>
-      zh ? '默认推迟时间（分钟）' : 'Default Snooze Duration (min)';
 
   // Version & GitHub Update Sync
   String get updateSection =>
@@ -323,7 +306,6 @@ class S {
       zh ? '系统离线语音 (免费)' : 'System Offline TTS (Free)';
   String get speechNeuralMode =>
       zh ? '神经网络语音 API (OpenAI/兼容)' : 'Neural TTS API (OpenAI/Compatible)';
-  String get testVoiceNow => zh ? '测试语音播报' : 'Test Voice Readout';
   String get openSystemVoiceSettings =>
       zh ? '安装/配置系统语音包' : 'System Voice Pack Settings';
   String get ttsBaseUrlLabel => zh
