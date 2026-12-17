@@ -53,30 +53,26 @@ class AlertModePill extends StatelessWidget {
   final AlertMode mode;
   final bool zh;
 
-  const AlertModePill({
-    super.key,
-    required this.mode,
-    this.zh = false,
-  });
+  const AlertModePill({super.key, required this.mode, this.zh = false});
 
   @override
   Widget build(BuildContext context) {
     final (Color color, IconData icon, String text) = switch (mode) {
       AlertMode.call => (
-          const Color(0xFFF43F5E),
-          Icons.ring_volume_rounded,
-          zh ? '来电提醒' : 'Call Alarm',
-        ),
+        const Color(0xFFF43F5E),
+        Icons.ring_volume_rounded,
+        zh ? '来电提醒' : 'Call Alarm',
+      ),
       AlertMode.notice => (
-          const Color(0xFFF59E0B),
-          Icons.notifications_active_rounded,
-          zh ? '通知提醒' : 'Notice',
-        ),
+        const Color(0xFFF59E0B),
+        Icons.notifications_active_rounded,
+        zh ? '通知提醒' : 'Notice',
+      ),
       AlertMode.silent => (
-          const Color(0xFF64748B),
-          Icons.sticky_note_2_rounded,
-          zh ? '仅备注' : 'Remark',
-        ),
+        const Color(0xFF64748B),
+        Icons.sticky_note_2_rounded,
+        zh ? '仅备注' : 'Remark',
+      ),
     };
 
     return Container(

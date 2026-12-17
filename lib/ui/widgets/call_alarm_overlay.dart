@@ -63,10 +63,11 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
     final timeStr = task.eventTime != null
         ? DateFormat('MMM d, HH:mm').format(task.eventTime!)
         : (task.triggerTime != null
-            ? DateFormat('MMM d, HH:mm').format(task.triggerTime!)
-            : DateFormat('HH:mm').format(DateTime.now()));
+              ? DateFormat('MMM d, HH:mm').format(task.triggerTime!)
+              : DateFormat('HH:mm').format(DateTime.now()));
 
-    final showOriginalMessage = task.originalMessage.trim().isNotEmpty &&
+    final showOriginalMessage =
+        task.originalMessage.trim().isNotEmpty &&
         task.originalMessage.trim() != task.remark.trim();
 
     return Material(
@@ -79,11 +80,7 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              solidBase,
-              solidAccent,
-              solidBase,
-            ],
+            colors: [solidBase, solidAccent, solidBase],
           ),
         ),
         child: SafeArea(
@@ -91,7 +88,10 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 18,
+                ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -148,7 +148,9 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
                                           color: brand.withValues(
-                                            alpha: 0.24 * (1.1 - _pulse.value * 0.5),
+                                            alpha:
+                                                0.24 *
+                                                (1.1 - _pulse.value * 0.5),
                                           ),
                                         ),
                                       ),
@@ -360,7 +362,9 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                                   widget.onSnooze(widget.defaultSnoozeMinutes),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: const Color(0xFFFBBF24),
-                                side: const BorderSide(color: Color(0xFFFBBF24)),
+                                side: const BorderSide(
+                                  color: Color(0xFFFBBF24),
+                                ),
                               ),
                               icon: const Icon(Icons.snooze_rounded, size: 17),
                               label: Text(
@@ -371,7 +375,9 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                               onPressed: () => widget.onSnooze(15),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: const Color(0xFFFBBF24),
-                                side: const BorderSide(color: Color(0xFFFBBF24)),
+                                side: const BorderSide(
+                                  color: Color(0xFFFBBF24),
+                                ),
                               ),
                               icon: const Icon(Icons.snooze_rounded, size: 17),
                               label: Text(s.snooze15),
@@ -380,9 +386,14 @@ class _CallAlarmOverlayState extends State<CallAlarmOverlay>
                               onPressed: widget.onOpenRemark,
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: const Color(0xFF93C5FD),
-                                side: const BorderSide(color: Color(0xFF93C5FD)),
+                                side: const BorderSide(
+                                  color: Color(0xFF93C5FD),
+                                ),
                               ),
-                              icon: const Icon(Icons.edit_note_rounded, size: 17),
+                              icon: const Icon(
+                                Icons.edit_note_rounded,
+                                size: 17,
+                              ),
                               label: Text(s.answerAndRemark),
                             ),
                           ],

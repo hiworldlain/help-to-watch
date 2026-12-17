@@ -11,11 +11,7 @@ class TaskEditorDialog extends StatefulWidget {
   final ReminderTask? existing;
   final bool zh;
 
-  const TaskEditorDialog({
-    super.key,
-    this.existing,
-    required this.zh,
-  });
+  const TaskEditorDialog({super.key, this.existing, required this.zh});
 
   static Future<ReminderTask?> show(
     BuildContext context, {
@@ -53,7 +49,8 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
     final mode = e?.alertMode ?? AlertMode.call;
     _alertMode = mode == AlertMode.silent ? AlertMode.notice : mode;
     _category = e?.category ?? TaskCategory.general;
-    _triggerTime = e?.triggerTime ??
+    _triggerTime =
+        e?.triggerTime ??
         e?.eventTime ??
         DateTime.now().add(const Duration(minutes: 15));
   }
@@ -67,7 +64,8 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
   }
 
   Future<void> _pickDateTime() async {
-    final base = _triggerTime ?? DateTime.now().add(const Duration(minutes: 15));
+    final base =
+        _triggerTime ?? DateTime.now().add(const Duration(minutes: 15));
     final pickedDate = await showDatePicker(
       context: context,
       initialDate: base,
@@ -168,13 +166,15 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                     selected: _alertMode == AlertMode.call,
                     avatar: const Icon(Icons.ring_volume_rounded, size: 16),
                     label: Text(s.alertCall),
-                    onSelected: (_) => setState(() => _alertMode = AlertMode.call),
+                    onSelected: (_) =>
+                        setState(() => _alertMode = AlertMode.call),
                   ),
                   ChoiceChip(
                     selected: _alertMode == AlertMode.notice,
                     avatar: const Icon(Icons.notifications_rounded, size: 16),
                     label: Text(s.alertNotice),
-                    onSelected: (_) => setState(() => _alertMode = AlertMode.notice),
+                    onSelected: (_) =>
+                        setState(() => _alertMode = AlertMode.notice),
                   ),
                 ],
               ),
@@ -219,22 +219,25 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                   ActionChip(
                     label: Text(s.quickIn1Min),
                     onPressed: () => setState(
-                      () => _triggerTime =
-                          DateTime.now().add(const Duration(minutes: 1)),
+                      () => _triggerTime = DateTime.now().add(
+                        const Duration(minutes: 1),
+                      ),
                     ),
                   ),
                   ActionChip(
                     label: Text(s.quickIn15Min),
                     onPressed: () => setState(
-                      () => _triggerTime =
-                          DateTime.now().add(const Duration(minutes: 15)),
+                      () => _triggerTime = DateTime.now().add(
+                        const Duration(minutes: 15),
+                      ),
                     ),
                   ),
                   ActionChip(
                     label: Text(s.quickIn1Hour),
                     onPressed: () => setState(
-                      () => _triggerTime =
-                          DateTime.now().add(const Duration(hours: 1)),
+                      () => _triggerTime = DateTime.now().add(
+                        const Duration(hours: 1),
+                      ),
                     ),
                   ),
                   ActionChip(
@@ -242,8 +245,13 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                     onPressed: () {
                       final tmr = DateTime.now().add(const Duration(days: 1));
                       setState(
-                        () => _triggerTime =
-                            DateTime(tmr.year, tmr.month, tmr.day, 9, 0),
+                        () => _triggerTime = DateTime(
+                          tmr.year,
+                          tmr.month,
+                          tmr.day,
+                          9,
+                          0,
+                        ),
                       );
                     },
                   ),
@@ -308,9 +316,7 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest
                         .withValues(alpha: 0.45),
                     borderRadius: BorderRadius.circular(10),
                   ),

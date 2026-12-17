@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
@@ -85,8 +86,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
                         .toList(),
                     onChanged: (id) {
                       if (id == null) return;
-                      final preset = EmailProviderPreset.presets
-                          .firstWhere((p) => p.id == id);
+                      final preset = EmailProviderPreset.presets.firstWhere(
+                        (p) => p.id == id,
+                      );
                       setDialogState(() {
                         selectedPreset = preset;
                         if (preset.host.isNotEmpty) {
@@ -100,9 +102,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: Theme.of(ctx)
-                          .colorScheme
-                          .primary
+                      color: Theme.of(ctx).colorScheme.primary
                           .withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -155,9 +155,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                     const SizedBox(height: 10),
                     Text(
                       testStatus,
-                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                      style: Theme.of(ctx).textTheme.bodySmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ],
                 ],
@@ -182,8 +181,10 @@ class _SourcesScreenState extends State<SourcesScreen> {
                         imapHost: hostCtrl.text.trim(),
                         imapPort: int.tryParse(portCtrl.text.trim()) ?? 993,
                       );
-                      final (_, msg) =
-                          await c.emailService.testConnection(acc, zh: zh);
+                      final (_, msg) = await c.emailService.testConnection(
+                        acc,
+                        zh: zh,
+                      );
                       setDialogState(() {
                         testing = false;
                         testStatus = msg;
@@ -238,9 +239,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
               Expanded(
                 child: Text(
                   s.sourcesTitle,
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w800),
                 ),
               ),
               IconButton(
@@ -262,14 +262,15 @@ class _SourcesScreenState extends State<SourcesScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.android_rounded, color: Color(0xFF3DDC84)),
+                        const Icon(
+                          Icons.android_rounded,
+                          color: Color(0xFF3DDC84),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             s.androidEngineTitle,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
+                            style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                         ),
@@ -299,7 +300,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                     ),
                     _PermissionRow(
                       title: s.permExactAlarm,
-                      granted: status.exactAlarmGranted &&
+                      granted:
+                          status.exactAlarmGranted &&
                           status.fullScreenIntentGranted,
                       grantedLabel: s.granted,
                       grantLabel: s.grantPermission,
@@ -326,15 +328,15 @@ class _SourcesScreenState extends State<SourcesScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.desktop_windows_rounded,
-                            color: Color(0xFF38BDF8)),
+                        const Icon(
+                          Icons.desktop_windows_rounded,
+                          color: Color(0xFF38BDF8),
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             s.windowsEngineTitle,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
+                            style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                         ),
@@ -354,8 +356,11 @@ class _SourcesScreenState extends State<SourcesScreen> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.keyboard_command_key_rounded,
-                              size: 18, color: Color(0xFF38BDF8)),
+                          const Icon(
+                            Icons.keyboard_command_key_rounded,
+                            size: 18,
+                            color: Color(0xFF38BDF8),
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -387,9 +392,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(s.watchClipboard),
                       value: st.watchClipboardSmart,
-                      onChanged: (v) => c.updateSettings(
-                        st.copyWith(watchClipboardSmart: v),
-                      ),
+                      onChanged: (v) =>
+                          c.updateSettings(st.copyWith(watchClipboardSmart: v)),
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -403,9 +407,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(s.startWithWindows),
                       value: st.startWithWindows,
-                      onChanged: (v) => c.updateSettings(
-                        st.copyWith(startWithWindows: v),
-                      ),
+                      onChanged: (v) =>
+                          c.updateSettings(st.copyWith(startWithWindows: v)),
                     ),
                   ],
                 ),
@@ -423,9 +426,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                 children: [
                   Text(
                     s.monitoredAppsTitle,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
+                    style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 12),
@@ -439,7 +440,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
                         avatar: Icon(src.icon, size: 16, color: src.brandColor),
                         label: Text(src.label(zh: zh)),
                         onSelected: (v) {
-                          final next = Set<MessageSource>.from(st.enabledSources);
+                          final next = Set<MessageSource>.from(
+                            st.enabledSources,
+                          );
                           if (v) {
                             next.add(src);
                           } else {
@@ -477,9 +480,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                           s.emailImapTitle,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
+                          style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -500,7 +501,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                                   width: 14,
                                   height: 14,
                                   child: CircularProgressIndicator(
-                                      strokeWidth: 2),
+                                    strokeWidth: 2,
+                                  ),
                                 )
                               : const Icon(Icons.sync_rounded, size: 16),
                           label: Text(s.checkEmailsNow),
@@ -564,15 +566,15 @@ class _SourcesScreenState extends State<SourcesScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.wifi_tethering_rounded,
-                          color: Color(0xFF10B981)),
+                      const Icon(
+                        Icons.wifi_tethering_rounded,
+                        color: Color(0xFF10B981),
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           s.lanSyncTitle,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
+                          style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -611,9 +613,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
                               Clipboard.setData(
                                 ClipboardData(text: c.localLanIps.first),
                               );
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(s.copied)),
-                              );
+                              ScaffoldMessenger.of(
+                                context,
+                              ).showSnackBar(SnackBar(content: Text(s.copied)));
                             },
                             icon: const Icon(Icons.copy_rounded, size: 16),
                           ),
@@ -628,8 +630,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                       c.lanSync.isServerRunning
                           ? '${s.active} (:${c.lanSync.activePort})'
                           : (st.lanSyncServerEnabled && c.lanServerError != null
-                              ? c.lanServerError!
-                              : s.disabled),
+                                ? c.lanServerError!
+                                : s.disabled),
                     ),
                     value: st.lanSyncServerEnabled,
                     onChanged: (v) => c.updateSettings(
@@ -663,8 +665,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
                           children: [
                             TextField(
                               controller: _lanHostCtrl,
-                              decoration:
-                                  InputDecoration(labelText: s.lanTargetHost),
+                              decoration: InputDecoration(
+                                labelText: s.lanTargetHost,
+                              ),
                             ),
                             const SizedBox(height: 8),
                             Row(
@@ -673,8 +676,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
                                   child: TextField(
                                     controller: _lanPortCtrl,
                                     keyboardType: TextInputType.number,
-                                    decoration:
-                                        InputDecoration(labelText: s.lanPort),
+                                    decoration: InputDecoration(
+                                      labelText: s.lanPort,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -682,8 +686,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
                                   flex: 2,
                                   child: TextField(
                                     controller: _lanTokenCtrl,
-                                    decoration:
-                                        InputDecoration(labelText: s.lanToken),
+                                    decoration: InputDecoration(
+                                      labelText: s.lanToken,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -697,8 +702,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
                             flex: 3,
                             child: TextField(
                               controller: _lanHostCtrl,
-                              decoration:
-                                  InputDecoration(labelText: s.lanTargetHost),
+                              decoration: InputDecoration(
+                                labelText: s.lanTargetHost,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -714,7 +720,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
                             flex: 2,
                             child: TextField(
                               controller: _lanTokenCtrl,
-                              decoration: InputDecoration(labelText: s.lanToken),
+                              decoration: InputDecoration(
+                                labelText: s.lanToken,
+                              ),
                             ),
                           ),
                         ],
@@ -734,17 +742,16 @@ class _SourcesScreenState extends State<SourcesScreen> {
                               lanSyncTargetHost: _lanHostCtrl.text.trim(),
                               lanSyncPort:
                                   int.tryParse(_lanPortCtrl.text.trim()) ??
-                                      58721,
+                                  58721,
                               lanSyncTargetPort:
                                   int.tryParse(_lanPortCtrl.text.trim()) ??
-                                      58721,
+                                  58721,
                               lanSyncToken: _lanTokenCtrl.text.trim(),
                             ),
                           );
                           if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(s.save)),
-                          );
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(SnackBar(content: Text(s.save)));
                         },
                         child: Text(s.save),
                       ),
@@ -825,10 +832,7 @@ class _PermissionRow extends StatelessWidget {
                 style: const TextStyle(fontSize: 11, color: Color(0xFF10B981)),
               ),
             )
-          : FilledButton.tonal(
-              onPressed: onGrant,
-              child: Text(grantLabel),
-            ),
+          : FilledButton.tonal(onPressed: onGrant, child: Text(grantLabel)),
     );
   }
 }
