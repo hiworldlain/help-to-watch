@@ -57,7 +57,12 @@ class _RadarScreenState extends State<RadarScreen> {
 
     return Scaffold(
       body: ListView(
-        padding: EdgeInsets.fromLTRB(isNarrow ? 14 : 20, 14, isNarrow ? 14 : 20, 96),
+        padding: EdgeInsets.fromLTRB(
+          isNarrow ? 14 : 20,
+          14,
+          isNarrow ? 14 : 20,
+          96,
+        ),
         children: [
           // Responsive title row (Expanded text prevents mobile English overflow!)
           Row(
@@ -69,10 +74,11 @@ class _RadarScreenState extends State<RadarScreen> {
                   s.radarTitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: (isNarrow
-                          ? Theme.of(context).textTheme.titleLarge
-                          : Theme.of(context).textTheme.headlineSmall)
-                      ?.copyWith(fontWeight: FontWeight.w800),
+                  style:
+                      (isNarrow
+                              ? Theme.of(context).textTheme.titleLarge
+                              : Theme.of(context).textTheme.headlineSmall)
+                          ?.copyWith(fontWeight: FontWeight.w800),
                 ),
               ),
               IconButton(
@@ -268,8 +274,10 @@ class _CapturedMessageCard extends StatelessWidget {
                 ScoreBadge(score: msg.importanceScore),
                 if (msg.isUseful)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFF10B981).withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(6),
@@ -294,9 +302,8 @@ class _CapturedMessageCard extends StatelessWidget {
               msg.subject.isNotEmpty
                   ? '${msg.sender} — ${msg.subject}'
                   : msg.sender,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(context).textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),
             Text(
@@ -309,9 +316,8 @@ class _CapturedMessageCard extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 '${msg.analysisEngine.toUpperCase()} · ${msg.analysisSummary}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: Theme.of(context).colorScheme.primary),
               ),
             ],
             const SizedBox(height: 10),

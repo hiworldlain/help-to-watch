@@ -42,7 +42,12 @@ class _RemindersScreenState extends State<RemindersScreen> {
 
     return Scaffold(
       body: ListView(
-        padding: EdgeInsets.fromLTRB(isNarrow ? 14 : 20, 14, isNarrow ? 14 : 20, 96),
+        padding: EdgeInsets.fromLTRB(
+          isNarrow ? 14 : 20,
+          14,
+          isNarrow ? 14 : 20,
+          96,
+        ),
         children: [
           // Top hero header & action buttons
           Column(
@@ -50,16 +55,14 @@ class _RemindersScreenState extends State<RemindersScreen> {
             children: [
               Text(
                 s.appName,
-                style: (isNarrow
-                        ? Theme.of(context).textTheme.titleLarge
-                        : Theme.of(context).textTheme.headlineSmall)
-                    ?.copyWith(fontWeight: FontWeight.w800),
+                style:
+                    (isNarrow
+                            ? Theme.of(context).textTheme.titleLarge
+                            : Theme.of(context).textTheme.headlineSmall)
+                        ?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 2),
-              Text(
-                s.appTagline,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              Text(s.appTagline, style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
@@ -67,8 +70,10 @@ class _RemindersScreenState extends State<RemindersScreen> {
                 children: [
                   FilledButton.icon(
                     onPressed: () async {
-                      final created =
-                          await TaskEditorDialog.show(context, zh: zh);
+                      final created = await TaskEditorDialog.show(
+                        context,
+                        zh: zh,
+                      );
                       if (created != null) {
                         await c.saveTask(created);
                       }
@@ -145,9 +150,8 @@ class _RemindersScreenState extends State<RemindersScreen> {
                   '${s.upcomingTitle} (${active.length})',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -163,17 +167,14 @@ class _RemindersScreenState extends State<RemindersScreen> {
                     Icon(
                       Icons.verified_user_rounded,
                       size: 48,
-                      color: Theme.of(context)
-                          .colorScheme
-                          .primary
+                      color: Theme.of(context).colorScheme.primary
                           .withValues(alpha: 0.7),
                     ),
                     const SizedBox(height: 12),
                     Text(
                       s.noRemindersTitle,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -221,25 +222,24 @@ class _RemindersScreenState extends State<RemindersScreen> {
                     '${s.completedTitle} (${completed.length})',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            ...completed.take(20).map(
+            ...completed
+                .take(20)
+                .map(
                   (task) => _TaskCard(
                     task: task,
                     zh: zh,
                     isCompleted: true,
                     onRingNow: () => c.triggerCallAlarmForTask(task),
                     onDone: () {},
-                    onSnooze: () => c.snoozeTask(
-                      task.id,
-                      const Duration(minutes: 15),
-                    ),
+                    onSnooze: () =>
+                        c.snoozeTask(task.id, const Duration(minutes: 15)),
                     onEdit: () async {
                       final edited = await TaskEditorDialog.show(
                         context,
@@ -297,9 +297,8 @@ class _StatCard extends StatelessWidget {
                 children: [
                   Text(
                     value,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                    style: Theme.of(context).textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w800),
                   ),
                   Text(
                     label,
@@ -347,7 +346,8 @@ class _TaskCard extends StatelessWidget {
         : (task.eventTime != null ? fmt.format(task.eventTime!) : s.noTimeSet);
 
     final now = DateTime.now();
-    final isOverdue = !isCompleted &&
+    final isOverdue =
+        !isCompleted &&
         task.triggerTime != null &&
         task.triggerTime!.isBefore(now);
 
@@ -383,10 +383,11 @@ class _TaskCard extends StatelessWidget {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: (isOverdue
-                              ? const Color(0xFFF43F5E)
-                              : const Color(0xFF38BDF8))
-                          .withValues(alpha: 0.14),
+                      color:
+                          (isOverdue
+                                  ? const Color(0xFFF43F5E)
+                                  : const Color(0xFF38BDF8))
+                              .withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Row(
@@ -421,10 +422,9 @@ class _TaskCard extends StatelessWidget {
               Text(
                 task.title,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      decoration:
-                          isCompleted ? TextDecoration.lineThrough : null,
-                    ),
+                  fontWeight: FontWeight.w700,
+                  decoration: isCompleted ? TextDecoration.lineThrough : null,
+                ),
               ),
               if (task.sender.isNotEmpty) ...[
                 const SizedBox(height: 2),
@@ -441,15 +441,11 @@ class _TaskCard extends StatelessWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .primary
+                    color: Theme.of(context).colorScheme.primary
                         .withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .primary
+                      color: Theme.of(context).colorScheme.primary
                           .withValues(alpha: 0.2),
                     ),
                   ),
@@ -482,7 +478,10 @@ class _TaskCard extends StatelessWidget {
                   if (!isCompleted)
                     FilledButton.tonalIcon(
                       onPressed: onDone,
-                      icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
+                      icon: const Icon(
+                        Icons.check_circle_outline_rounded,
+                        size: 16,
+                      ),
                       label: Text(s.markDone),
                     ),
                   if (!isCompleted)

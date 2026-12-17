@@ -69,8 +69,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     setState(() {});
   }
 
-
-
   Widget _buildActiveScreen() {
     final c = widget.controller;
     return switch (_selectedIndex) {
