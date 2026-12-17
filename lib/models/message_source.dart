@@ -1,178 +1,124 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Supported messaging and email platforms monitored by Help to Watch.
+/// The messaging and email platforms Help to Watch can monitor.
 enum MessageSource {
-  wechat,
-  qq,
-  whatsapp,
-  instagram,
-  facebook,
-  email,
-  manual,
-  other;
+  wechat(Color(0xFF07C160), Icons.chat_bubble_rounded, 'WeChat', '微信 WeChat', [
+    'com.tencent.mm',
+    'com.tencent.wework',
+  ]),
+  qq(Color(0xFF12B7F5), Icons.forum_rounded, 'QQ', 'QQ', [
+    'com.tencent.mobileqq',
+    'com.tencent.tim',
+    'com.tencent.qqlite',
+  ]),
+  whatsapp(Color(0xFF25D366), Icons.call_rounded, 'WhatsApp', 'WhatsApp', [
+    'com.whatsapp',
+    'com.whatsapp.w4b',
+  ]),
+  instagram(
+    Color(0xFFE1306C),
+    Icons.camera_alt_rounded,
+    'Instagram',
+    'Instagram',
+    ['com.instagram.android'],
+  ),
+  facebook(
+    Color(0xFF1877F2),
+    Icons.public_rounded,
+    'Facebook',
+    'Facebook / Messenger',
+    [
+      'com.facebook.katana',
+      'com.facebook.orca',
+      'com.facebook.mlite',
+      'com.facebook.lite',
+    ],
+  ),
+  email(Color(0xFFEA4335), Icons.mail_rounded, 'Email', '邮件 Email', [
+    'com.google.android.gm',
+    'com.microsoft.office.outlook',
+    'com.tencent.androidqqmail',
+    'com.netease.mail',
+    'com.netease.mobimail',
+    'com.android.email',
+    'com.huawei.email',
+    'com.samsung.android.email.provider',
+  ]),
+  manual(Color(0xFF6366F1), Icons.edit_note_rounded, 'Manual', '手动添加', []),
+  other(
+    Color(0xFF64748B),
+    Icons.notifications_active_rounded,
+    'Other',
+    '其他通知',
+    [],
+  );
+
+  final Color brandColor;
+  final IconData icon;
+  final String _labelEn;
+  final String _labelZh;
+
+  /// Default Android package names for this platform.
+  final List<String> androidPackages;
+
+  const MessageSource(
+    this.brandColor,
+    this.icon,
+    this._labelEn,
+    this._labelZh,
+    this.androidPackages,
+  );
 
   String get id => name;
 
-  static MessageSource fromId(String? value) {
-    if (value == null) return MessageSource.other;
-    for (final s in MessageSource.values) {
-      if (s.name == value.toLowerCase()) return s;
-    }
-    return MessageSource.other;
-  }
+  String label({bool zh = false}) => zh ? _labelZh : _labelEn;
 
-  /// Identifies the source from an Android package name or Windows AUMID / window title.
+  static MessageSource fromId(String? value) =>
+      values.where((s) => s.name == value?.toLowerCase()).firstOrNull ?? other;
+
+  /// Platform keywords, checked in this order, that identify each source in
+  /// an Android package name, a Windows AUMID or a window title.
+  static const _keywords = {
+    wechat: ['tencent.mm', 'tencent.wework', 'wechat', 'weixin', '微信'],
+    qq: [
+      'tencent.mobileqq',
+      'tencent.tim',
+      'tencent.qqlite',
+      'tencent.qq',
+      'qq.exe',
+      'txguifoundation',
+    ],
+    whatsapp: ['whatsapp'],
+    instagram: ['instagram'],
+    facebook: ['facebook', 'messenger'],
+    email: [
+      'gmail',
+      'google.android.gm',
+      'outlook',
+      'mail',
+      'thunderbird',
+      'imap',
+      'foxmail',
+    ],
+  };
+
+  /// Identifies the source from an Android package name or Windows AUMID /
+  /// window title.
   static MessageSource detectFromPlatformId(String identifier) {
     final lower = identifier.toLowerCase();
-    if (lower.contains('tencent.mm') ||
-        lower.contains('tencent.wework') ||
-        lower.contains('wechat') ||
-        lower.contains('weixin') ||
-        lower.contains('微信')) {
-      return MessageSource.wechat;
+    for (final MapEntry(:key, value: words) in _keywords.entries) {
+      if (words.any(lower.contains)) return key;
+      if (key == qq && (lower == 'qq' || lower.startsWith('qq '))) return qq;
     }
-    if (lower.contains('tencent.mobileqq') ||
-        lower.contains('tencent.tim') ||
-        lower.contains('tencent.qqlite') ||
-        lower.contains('tencent.qq') ||
-        lower == 'qq' ||
-        lower.startsWith('qq ') ||
-        lower.contains('qq.exe') ||
-        lower.contains('txguifoundation')) {
-      return MessageSource.qq;
-    }
-    if (lower.contains('whatsapp')) {
-      return MessageSource.whatsapp;
-    }
-    if (lower.contains('instagram')) {
-      return MessageSource.instagram;
-    }
-    if (lower.contains('facebook') ||
-        lower.contains('messenger') ||
-        lower.contains('com.facebook.orca') ||
-        lower.contains('com.facebook.katana')) {
-      return MessageSource.facebook;
-    }
-    if (lower.contains('gmail') ||
-        lower.contains('google.android.gm') ||
-        lower.contains('outlook') ||
-        lower.contains('mail') ||
-        lower.contains('thunderbird') ||
-        lower.contains('imap') ||
-        lower.contains('foxmail')) {
-      return MessageSource.email;
-    }
-    return MessageSource.other;
-  }
-
-  Color get brandColor {
-    switch (this) {
-      case MessageSource.wechat:
-        return const Color(0xFF07C160);
-      case MessageSource.qq:
-        return const Color(0xFF12B7F5);
-      case MessageSource.whatsapp:
-        return const Color(0xFF25D366);
-      case MessageSource.instagram:
-        return const Color(0xFFE1306C);
-      case MessageSource.facebook:
-        return const Color(0xFF1877F2);
-      case MessageSource.email:
-        return const Color(0xFFEA4335);
-      case MessageSource.manual:
-        return const Color(0xFF6366F1);
-      case MessageSource.other:
-        return const Color(0xFF64748B);
-    }
-  }
-
-  IconData get icon {
-    switch (this) {
-      case MessageSource.wechat:
-        return Icons.chat_bubble_rounded;
-      case MessageSource.qq:
-        return Icons.forum_rounded;
-      case MessageSource.whatsapp:
-        return Icons.call_rounded;
-      case MessageSource.instagram:
-        return Icons.camera_alt_rounded;
-      case MessageSource.facebook:
-        return Icons.public_rounded;
-      case MessageSource.email:
-        return Icons.mail_rounded;
-      case MessageSource.manual:
-        return Icons.edit_note_rounded;
-      case MessageSource.other:
-        return Icons.notifications_active_rounded;
-    }
-  }
-
-  String label({bool zh = false}) {
-    switch (this) {
-      case MessageSource.wechat:
-        return zh ? '微信 WeChat' : 'WeChat';
-      case MessageSource.qq:
-        return 'QQ';
-      case MessageSource.whatsapp:
-        return 'WhatsApp';
-      case MessageSource.instagram:
-        return 'Instagram';
-      case MessageSource.facebook:
-        return zh ? 'Facebook / Messenger' : 'Facebook';
-      case MessageSource.email:
-        return zh ? '邮件 Email' : 'Email';
-      case MessageSource.manual:
-        return zh ? '手动添加' : 'Manual';
-      case MessageSource.other:
-        return zh ? '其他通知' : 'Other';
-    }
-  }
-
-  /// Default Android package names associated with each monitored platform.
-  List<String> get androidPackages {
-    switch (this) {
-      case MessageSource.wechat:
-        return ['com.tencent.mm', 'com.tencent.wework'];
-      case MessageSource.qq:
-        return [
-          'com.tencent.mobileqq',
-          'com.tencent.tim',
-          'com.tencent.qqlite',
-        ];
-      case MessageSource.whatsapp:
-        return ['com.whatsapp', 'com.whatsapp.w4b'];
-      case MessageSource.instagram:
-        return ['com.instagram.android'];
-      case MessageSource.facebook:
-        return [
-          'com.facebook.katana',
-          'com.facebook.orca',
-          'com.facebook.mlite',
-          'com.facebook.lite',
-        ];
-      case MessageSource.email:
-        return [
-          'com.google.android.gm',
-          'com.microsoft.office.outlook',
-          'com.tencent.androidqqmail',
-          'com.netease.mail',
-          'com.netease.mobimail',
-          'com.android.email',
-          'com.huawei.email',
-          'com.samsung.android.email.provider',
-        ];
-      case MessageSource.manual:
-      case MessageSource.other:
-        return const [];
-    }
+    return other;
   }
 
   static List<MessageSource> get monitorableSources => const [
-    MessageSource.wechat,
-    MessageSource.qq,
-    MessageSource.whatsapp,
-    MessageSource.instagram,
-    MessageSource.facebook,
-    MessageSource.email,
+    wechat,
+    qq,
+    whatsapp,
+    instagram,
+    facebook,
+    email,
   ];
 }
