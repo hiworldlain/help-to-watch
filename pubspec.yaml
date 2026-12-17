@@ -1,5 +1,5 @@
 name: help_to_watch
-description: "Help to Watch: Smart message radar, bilingual task & time analyzer, call-style alarm, and remark assistant for Windows x64 and Android."
+description: "Never miss the message that matters: call-style reminders from WeChat, QQ, WhatsApp and email, for Windows and Android."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
