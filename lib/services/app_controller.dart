@@ -1211,9 +1211,26 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  String _eventTimeText(ReminderTask task) {
-    final dt = task.eventTime ?? task.triggerTime;
-    return dt == null ? '' : DateFormat('yyyy-MM-dd HH:mm').format(dt);
+  CallAlarmDetails _callDetails(ReminderTask task) {
+    final script = SpeechScriptBuilder.buildCallScript(task, uiZh: _zh);
+    final when = task.eventTime ?? task.triggerTime;
+    return CallAlarmDetails(
+      taskId: task.id,
+      title: task.title,
+      remark: task.remark,
+      originalMessage: task.originalMessage,
+      eventTimeText: when == null
+          ? ''
+          : DateFormat('yyyy-MM-dd HH:mm').format(when),
+      spokenText: script.text,
+      spokenLang: script.languageCode,
+      sourceLabel: task.source.label(zh: _zh),
+      sender: task.sender,
+      playRingtone: _settings.effectivePlayRingtone,
+      speakAloud: _settings.effectiveAutoSpeak,
+      vibrate: _settings.effectiveVibrate,
+      languageCode: _settings.languageCode,
+    );
   }
 
   /// Arms the Android system alarm for a future, non-silent reminder.
@@ -1226,23 +1243,10 @@ class AppController extends ChangeNotifier {
         !trigger.isAfter(DateTime.now())) {
       return;
     }
-    final script = SpeechScriptBuilder.buildCallScript(task, uiZh: _zh);
     await nativeBridge.scheduleNativeAlarm(
-      taskId: task.id,
-      title: task.title,
-      remark: task.remark,
-      originalMessage: task.originalMessage,
-      eventTimeText: _eventTimeText(task),
-      spokenText: script.text,
-      spokenLang: script.languageCode,
-      sourceLabel: task.source.label(zh: _zh),
-      sender: task.sender,
+      _callDetails(task),
       triggerAtMs: trigger.millisecondsSinceEpoch,
       isCallStyle: task.alertMode == AlertMode.call,
-      playRingtone: _settings.effectivePlayRingtone,
-      speakAloud: _settings.effectiveAutoSpeak,
-      vibrate: _settings.effectiveVibrate,
-      languageCode: _settings.languageCode,
     );
   }
 
@@ -1293,24 +1297,12 @@ class AppController extends ChangeNotifier {
     }
     notifyListeners();
 
-    final script = SpeechScriptBuilder.buildCallScript(task, uiZh: _zh);
+    final details = _callDetails(task);
     await nativeBridge.triggerImmediateCallAlarm(
-      taskId: task.id,
-      title: task.title,
-      remark: task.remark,
-      originalMessage: task.originalMessage,
-      eventTimeText: _eventTimeText(task),
-      spokenText: script.text,
-      spokenLang: script.languageCode,
+      details,
       neuralAudioPath: _settings.effectiveAutoSpeak
-          ? await _neuralWav(script.text)
+          ? await _neuralWav(details.spokenText)
           : null,
-      sourceLabel: task.source.label(zh: _zh),
-      sender: task.sender,
-      playRingtone: _settings.effectivePlayRingtone,
-      speakAloud: _settings.effectiveAutoSpeak,
-      vibrate: _settings.effectiveVibrate,
-      languageCode: _settings.languageCode,
       windowsWavPath: _windowsWavPath,
     );
   }
