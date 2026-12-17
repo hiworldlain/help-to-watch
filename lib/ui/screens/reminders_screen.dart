@@ -1,14 +1,15 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_strings.dart';
 import '../../models/reminder_task.dart';
 import '../../services/app_controller.dart';
+import '../theme.dart';
 import '../widgets/source_badge.dart';
 import '../widgets/task_editor_dialog.dart';
 
-/// Primary dashboard showing live stats, upcoming Call Alarms & Notices,
-/// inline remarks, and quick controls to create, snooze, or test alarms.
+/// The home dashboard: live stats, upcoming calls and notices with their
+/// remarks, and quick actions to create, snooze or ring a reminder.
 class RemindersScreen extends StatefulWidget {
   final AppController controller;
 
@@ -21,110 +22,54 @@ class RemindersScreen extends StatefulWidget {
 class _RemindersScreenState extends State<RemindersScreen> {
   String _search = '';
 
+  AppController get c => widget.controller;
+  bool get zh => c.settings.isZh;
+
+  bool _matches(ReminderTask t) {
+    final q = _search.trim().toLowerCase();
+    return q.isEmpty ||
+        [t.title, t.remark, t.sender].any((f) => f.toLowerCase().contains(q));
+  }
+
+  /// Opens the editor for [task] (or a blank one) and saves the result.
+  Future<void> _edit([ReminderTask? task]) async {
+    final edited = await TaskEditorDialog.show(context, existing: task, zh: zh);
+    if (edited != null) await c.saveTask(edited);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final c = widget.controller;
-    final zh = c.settings.isZh;
     final s = S(zh);
-
-    final query = _search.trim().toLowerCase();
-    bool matches(ReminderTask t) {
-      if (query.isEmpty) return true;
-      return t.title.toLowerCase().contains(query) ||
-          t.remark.toLowerCase().contains(query) ||
-          t.sender.toLowerCase().contains(query);
-    }
-
-    final active = c.activeTasks.where(matches).toList();
-    final completed = c.completedTasks.where(matches).toList();
-
+    final text = Theme.of(context).textTheme;
+    final active = c.activeTasks.where(_matches).toList();
+    final completed = c.completedTasks.where(_matches).toList();
     final isNarrow = MediaQuery.sizeOf(context).width < 600;
+    final pad = isNarrow ? 14.0 : 20.0;
 
     return Scaffold(
       body: ListView(
-        padding: EdgeInsets.fromLTRB(isNarrow ? 14 : 20, 14, isNarrow ? 14 : 20, 96),
+        padding: EdgeInsets.fromLTRB(pad, 14, pad, 96),
         children: [
-          // Top hero header & action buttons
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                s.appName,
-                style: (isNarrow
-                        ? Theme.of(context).textTheme.titleLarge
-                        : Theme.of(context).textTheme.headlineSmall)
-                    ?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                s.appTagline,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    onPressed: () async {
-                      final created =
-                          await TaskEditorDialog.show(context, zh: zh);
-                      if (created != null) {
-                        await c.saveTask(created);
-                      }
-                    },
-                    icon: const Icon(Icons.add_alarm_rounded, size: 17),
-                    label: Text(s.newReminder),
-                  ),
-                ],
-              ),
-            ],
+          Text(
+            s.appName,
+            style: (isNarrow ? text.titleLarge : text.headlineSmall)?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(s.appTagline, style: text.bodySmall),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: _edit,
+              icon: const Icon(Icons.add_alarm_rounded, size: 17),
+              label: Text(s.newReminder),
+            ),
           ),
           const SizedBox(height: 16),
-
-          // Live KPI Stat Strip
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final cols = constraints.maxWidth > 700 ? 4 : 2;
-              return GridView.count(
-                crossAxisCount: cols,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: cols == 4 ? 2.6 : 1.95,
-                children: [
-                  _StatCard(
-                    icon: Icons.alarm_on_rounded,
-                    color: const Color(0xFF818CF8),
-                    label: s.statsActive,
-                    value: '${c.activeTasks.length}',
-                  ),
-                  _StatCard(
-                    icon: Icons.phone_in_talk_rounded,
-                    color: const Color(0xFFF43F5E),
-                    label: s.statsCalls,
-                    value: '${c.activeCallAlarmCount}',
-                  ),
-                  _StatCard(
-                    icon: Icons.radar_rounded,
-                    color: const Color(0xFF38BDF8),
-                    label: s.statsCaptured,
-                    value: '${c.messages.length}',
-                  ),
-                  _StatCard(
-                    icon: Icons.star_rounded,
-                    color: const Color(0xFF10B981),
-                    label: s.statsUseful,
-                    value: '${c.usefulMessageCount}',
-                  ),
-                ],
-              );
-            },
-          ),
+          _stats(s),
           const SizedBox(height: 16),
-
-          // Search bar
           TextField(
             onChanged: (v) => setState(() => _search = v),
             decoration: InputDecoration(
@@ -134,127 +79,125 @@ class _RemindersScreenState extends State<RemindersScreen> {
             ),
           ),
           const SizedBox(height: 20),
-
-          // Upcoming & Active section
-          Row(
-            children: [
-              const Icon(Icons.notifications_active_rounded, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${s.upcomingTitle} (${active.length})',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-              ),
-            ],
+          _heading(
+            Icons.notifications_active_rounded,
+            '${s.upcomingTitle} (${active.length})',
           ),
-          const SizedBox(height: 10),
-
-          if (active.isEmpty)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Column(
-                  children: [
-                    Icon(
-                      Icons.verified_user_rounded,
-                      size: 48,
-                      color: Theme.of(context)
-                          .colorScheme
-                          .primary
-                          .withValues(alpha: 0.7),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      s.noRemindersTitle,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      s.noRemindersSubtitle,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            ...active.map(
-              (task) => _TaskCard(
-                task: task,
-                zh: zh,
-                onRingNow: () => c.triggerCallAlarmForTask(task),
-                onDone: () => c.markTaskDone(task.id),
-                onSnooze: () => c.snoozeTask(
-                  task.id,
-                  Duration(minutes: c.settings.defaultSnoozeMinutes),
-                ),
-                onEdit: () async {
-                  final edited = await TaskEditorDialog.show(
-                    context,
-                    existing: task,
-                    zh: zh,
-                  );
-                  if (edited != null) {
-                    await c.saveTask(edited);
-                  }
-                },
-                onDelete: () => c.deleteTask(task.id),
-              ),
-            ),
-
+          if (active.isEmpty) _emptyState(s),
+          for (final task in active) _card(task),
           if (completed.isNotEmpty) ...[
             const SizedBox(height: 24),
-            Row(
-              children: [
-                const Icon(Icons.history_rounded, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${s.completedTitle} (${completed.length})',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                  ),
-                ),
-              ],
+            _heading(
+              Icons.history_rounded,
+              '${s.completedTitle} (${completed.length})',
             ),
-            const SizedBox(height: 10),
-            ...completed.take(20).map(
-                  (task) => _TaskCard(
-                    task: task,
-                    zh: zh,
-                    isCompleted: true,
-                    onRingNow: () => c.triggerCallAlarmForTask(task),
-                    onDone: () {},
-                    onSnooze: () => c.snoozeTask(
-                      task.id,
-                      const Duration(minutes: 15),
-                    ),
-                    onEdit: () async {
-                      final edited = await TaskEditorDialog.show(
-                        context,
-                        existing: task,
-                        zh: zh,
-                      );
-                      if (edited != null) {
-                        await c.saveTask(edited);
-                      }
-                    },
-                    onDelete: () => c.deleteTask(task.id),
-                  ),
-                ),
+            for (final task in completed.take(20)) _card(task, completed: true),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _card(ReminderTask task, {bool completed = false}) => _TaskCard(
+    task: task,
+    zh: zh,
+    isCompleted: completed,
+    onRingNow: () => c.triggerCallAlarmForTask(task),
+    onDone: () => c.markTaskDone(task.id),
+    onSnooze: () => c.snoozeTask(
+      task.id,
+      Duration(minutes: c.settings.defaultSnoozeMinutes),
+    ),
+    onEdit: () => _edit(task),
+    onDelete: () => c.deleteTask(task.id),
+  );
+
+  Widget _heading(IconData icon, String title) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Row(
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _stats(S s) => LayoutBuilder(
+    builder: (context, box) {
+      final cols = box.maxWidth > 700 ? 4 : 2;
+      return GridView.count(
+        crossAxisCount: cols,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: cols == 4 ? 2.6 : 1.95,
+        children: [
+          _StatCard(
+            Icons.alarm_on_rounded,
+            AppTheme.accentViolet,
+            s.statsActive,
+            c.activeTasks.length,
+          ),
+          _StatCard(
+            Icons.phone_in_talk_rounded,
+            AppTheme.accentRose,
+            s.statsCalls,
+            c.activeCallAlarmCount,
+          ),
+          _StatCard(
+            Icons.radar_rounded,
+            AppTheme.accentSky,
+            s.statsCaptured,
+            c.messages.length,
+          ),
+          _StatCard(
+            Icons.star_rounded,
+            AppTheme.accentEmerald,
+            s.statsUseful,
+            c.usefulMessageCount,
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget _emptyState(S s) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          children: [
+            Icon(
+              Icons.verified_user_rounded,
+              size: 48,
+              color: theme.colorScheme.primary.withValues(alpha: 0.7),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              s.noRemindersTitle,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              s.noRemindersSubtitle,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -264,17 +207,13 @@ class _StatCard extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String label;
-  final String value;
+  final int value;
 
-  const _StatCard({
-    required this.icon,
-    required this.color,
-    required this.label,
-    required this.value,
-  });
+  const _StatCard(this.icon, this.color, this.label, this.value);
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -296,16 +235,16 @@ class _StatCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    value,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
+                    '$value',
+                    style: text.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                   Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: text.bodySmall,
                   ),
                 ],
               ),
@@ -341,16 +280,8 @@ class _TaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = S(zh);
-    final fmt = DateFormat('MMM d, HH:mm');
-    final timeText = task.triggerTime != null
-        ? fmt.format(task.triggerTime!)
-        : (task.eventTime != null ? fmt.format(task.eventTime!) : s.noTimeSet);
-
-    final now = DateTime.now();
-    final isOverdue = !isCompleted &&
-        task.triggerTime != null &&
-        task.triggerTime!.isBefore(now);
-
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
     return Opacity(
       opacity: isCompleted ? 0.65 : 1.0,
       child: Card(
@@ -360,7 +291,6 @@ class _TaskCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Metadata badges row
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
@@ -377,81 +307,33 @@ class _TaskCard extends StatelessWidget {
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   ScoreBadge(score: task.importanceScore),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: (isOverdue
-                              ? const Color(0xFFF43F5E)
-                              : const Color(0xFF38BDF8))
-                          .withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.schedule_rounded,
-                          size: 13,
-                          color: isOverdue
-                              ? const Color(0xFFF43F5E)
-                              : const Color(0xFF38BDF8),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          isOverdue ? '${s.overdue} · $timeText' : timeText,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: isOverdue
-                                ? const Color(0xFFF43F5E)
-                                : const Color(0xFF38BDF8),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  _timePill(s),
                 ],
               ),
               const SizedBox(height: 10),
-
-              // Title & Sender
               Text(
                 task.title,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      decoration:
-                          isCompleted ? TextDecoration.lineThrough : null,
-                    ),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  decoration: isCompleted ? TextDecoration.lineThrough : null,
+                ),
               ),
               if (task.sender.isNotEmpty) ...[
                 const SizedBox(height: 2),
                 Text(
                   '${s.senderLabel}: ${task.sender}',
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: theme.textTheme.bodySmall,
                 ),
               ],
-
-              // Remark callout box
               if (task.remark.trim().isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .primary
-                        .withValues(alpha: 0.08),
+                    color: primary.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .primary
-                          .withValues(alpha: 0.2),
-                    ),
+                    border: Border.all(color: primary.withValues(alpha: 0.2)),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -459,59 +341,88 @@ class _TaskCard extends StatelessWidget {
                       Icon(
                         Icons.sticky_note_2_rounded,
                         size: 16,
-                        color: Theme.of(context).colorScheme.primary,
+                        color: primary,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           task.remark,
-                          style: Theme.of(context).textTheme.bodySmall,
+                          style: theme.textTheme.bodySmall,
                         ),
                       ),
                     ],
                   ),
                 ),
               ],
-
               const SizedBox(height: 10),
-              // Quick action buttons
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  if (!isCompleted)
-                    FilledButton.tonalIcon(
-                      onPressed: onDone,
-                      icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
-                      label: Text(s.markDone),
-                    ),
-                  if (!isCompleted)
-                    OutlinedButton.icon(
-                      onPressed: onSnooze,
-                      icon: const Icon(Icons.snooze_rounded, size: 16),
-                      label: Text(s.snooze5),
-                    ),
-                  OutlinedButton.icon(
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_note_rounded, size: 16),
-                    label: Text(s.editRemark),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: onRingNow,
-                    icon: const Icon(Icons.ring_volume_rounded, size: 16),
-                    label: Text(s.triggerCall),
-                  ),
-                  IconButton(
-                    tooltip: s.delete,
-                    onPressed: onDelete,
-                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  ),
-                ],
-              ),
+              _actions(s),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _timePill(S s) {
+    final fmt = DateFormat('MMM d, HH:mm');
+    final when = task.triggerTime ?? task.eventTime;
+    final time = when == null ? s.noTimeSet : fmt.format(when);
+    final overdue =
+        !isCompleted &&
+        task.triggerTime != null &&
+        task.triggerTime!.isBefore(DateTime.now());
+    final color = overdue ? AppTheme.accentRose : AppTheme.accentSky;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.schedule_rounded, size: 13, color: color),
+          const SizedBox(width: 4),
+          Text(
+            overdue ? '${s.overdue} · $time' : time,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actions(S s) {
+    Widget outlined(IconData icon, String label, VoidCallback onPressed) =>
+        OutlinedButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 16),
+          label: Text(label),
+        );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        if (!isCompleted) ...[
+          FilledButton.tonalIcon(
+            onPressed: onDone,
+            icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
+            label: Text(s.markDone),
+          ),
+          outlined(Icons.snooze_rounded, s.snooze5, onSnooze),
+        ],
+        outlined(Icons.edit_note_rounded, s.editRemark, onEdit),
+        outlined(Icons.ring_volume_rounded, s.triggerCall, onRingNow),
+        IconButton(
+          tooltip: s.delete,
+          onPressed: onDelete,
+          icon: const Icon(Icons.delete_outline_rounded, size: 18),
+        ),
+      ],
     );
   }
 }

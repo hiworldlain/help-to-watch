@@ -9,7 +9,8 @@ abstract class SecretStore {
   Future<void> write(String key, String value);
   Future<void> delete(String key);
 
-  static String emailPasswordKey(String accountId) => 'email_password_$accountId';
+  static String emailPasswordKey(String accountId) =>
+      'email_password_$accountId';
   static const String aiApiKey = 'ai_api_key';
   static const String ttsApiKey = 'tts_api_key';
 }
@@ -18,7 +19,7 @@ class PlatformSecretStore implements SecretStore {
   final FlutterSecureStorage _storage;
 
   PlatformSecretStore({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? const FlutterSecureStorage();
 
   @override
   Future<String?> read(String key) => _storage.read(key: key);

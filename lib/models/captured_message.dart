@@ -10,7 +10,8 @@ class CapturedMessage {
   final String subject;
   final String body;
   final DateTime receivedAt;
-  final String originDevice; // e.g. 'android', 'windows', 'imap', 'lan_sync', 'manual'
+  final String
+  originDevice; // e.g. 'android', 'windows', 'imap', 'lan_sync', 'manual'
   final bool isUseful;
   final int importanceScore; // 0..100
   final String analysisSummary;
@@ -97,7 +98,8 @@ class CapturedMessage {
       subject: map['subject'] as String? ?? '',
       body: map['body'] as String? ?? '',
       receivedAt: DateTime.fromMillisecondsSinceEpoch(
-        (map['received_at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        (map['received_at'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
       ),
       originDevice: map['origin_device'] as String? ?? 'local',
       isUseful: ((map['is_useful'] as num?)?.toInt() ?? 0) == 1,
@@ -130,7 +132,8 @@ class CapturedMessage {
       subject: json['subject'] as String? ?? '',
       body: json['body'] as String? ?? '',
       receivedAt: DateTime.fromMillisecondsSinceEpoch(
-        (json['receivedAtMs'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        (json['receivedAtMs'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
       ),
       originDevice: json['originDevice'] as String? ?? 'lan_sync',
     );

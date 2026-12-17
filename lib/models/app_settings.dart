@@ -1,126 +1,95 @@
 import 'dart:convert';
+
 import 'message_source.dart';
 
 /// Optional LLM provider for hybrid message understanding.
 enum AiProvider {
-  disabled,
-  openai,
-  gemini,
-  deepseek,
-  ollama,
-  custom;
+  disabled('', ''),
+  openai('https://api.openai.com/v1', 'gpt-4o-mini'),
+  gemini(
+    'https://generativelanguage.googleapis.com/v1beta',
+    'gemini-2.5-flash',
+  ),
+  deepseek('https://api.deepseek.com/v1', 'deepseek-chat'),
+  ollama('http://127.0.0.1:11434/v1', 'qwen2.5:7b'),
+  custom('https://api.openai.com/v1', 'gpt-4o-mini');
 
-  static AiProvider fromId(String? id) {
-    for (final v in AiProvider.values) {
-      if (v.name == id?.toLowerCase()) return v;
-    }
-    return AiProvider.disabled;
-  }
+  final String defaultBaseUrl;
+  final String defaultModel;
 
-  String get defaultBaseUrl {
-    switch (this) {
-      case AiProvider.disabled:
-        return '';
-      case AiProvider.openai:
-        return 'https://api.openai.com/v1';
-      case AiProvider.gemini:
-        return 'https://generativelanguage.googleapis.com/v1beta';
-      case AiProvider.deepseek:
-        return 'https://api.deepseek.com/v1';
-      case AiProvider.ollama:
-        return 'http://127.0.0.1:11434/v1';
-      case AiProvider.custom:
-        return 'https://api.openai.com/v1';
-    }
-  }
+  const AiProvider(this.defaultBaseUrl, this.defaultModel);
 
-  String get defaultModel {
-    switch (this) {
-      case AiProvider.disabled:
-        return '';
-      case AiProvider.openai:
-        return 'gpt-4o-mini';
-      case AiProvider.gemini:
-        return 'gemini-2.5-flash';
-      case AiProvider.deepseek:
-        return 'deepseek-chat';
-      case AiProvider.ollama:
-        return 'qwen2.5:7b';
-      case AiProvider.custom:
-        return 'gpt-4o-mini';
-    }
-  }
+  static AiProvider fromId(String? id) =>
+      _byName(values, id?.toLowerCase()) ?? disabled;
 }
 
-/// Voice readout synthesis engine mode.
+/// How the call alarm speaks.
 enum SpeechMode {
-  system, // Built-in offline OS TTS (Windows OneCore/SAPI + Android TextToSpeech on USAGE_ALARM)
-  neural; // Optional Neural TTS API (OpenAI / compatible /v1/audio/speech) with auto-fallback to system
+  /// Built-in offline voice (Windows OneCore/SAPI, Android TextToSpeech).
+  system,
 
-  static SpeechMode fromId(String? id) {
-    if (id?.toLowerCase() == 'neural') return SpeechMode.neural;
-    return SpeechMode.system;
-  }
+  /// An OpenAI-compatible `/v1/audio/speech` API, falling back to [system].
+  neural;
+
+  static SpeechMode fromId(String? id) =>
+      id?.toLowerCase() == 'neural' ? neural : system;
 }
 
-/// Call-Style Alarm audio & vibration behavior mode.
+/// Sound and vibration for the call-style alarm.
 enum AlarmSoundMode {
-  ringAndVibrate, // Ringtone + Vibration
-  vibrateOnly,    // Vibration only (no ringtone)
-  off;            // Silent (visual full-screen alert only, no ring, no vibrate, no auto-voice)
+  ringAndVibrate,
+  vibrateOnly,
+
+  /// Silent: full-screen alert only, no ring, vibration or automatic voice.
+  off;
 
   /// The old "ringOnly" choice was removed; it now reads as ring + vibrate.
-  static AlarmSoundMode fromId(String? id) {
-    for (final m in AlarmSoundMode.values) {
-      if (m.name == id) return m;
-    }
-    return AlarmSoundMode.ringAndVibrate;
-  }
+  static AlarmSoundMode fromId(String? id) =>
+      _byName(values, id) ?? ringAndVibrate;
 
-  bool get playsRingtone => this == AlarmSoundMode.ringAndVibrate;
-
-  bool get vibrates =>
-      this == AlarmSoundMode.ringAndVibrate ||
-      this == AlarmSoundMode.vibrateOnly;
-
-  bool get allowsAutoVoice => this != AlarmSoundMode.off;
+  bool get playsRingtone => this == ringAndVibrate;
+  bool get vibrates => this != off;
+  bool get allowsAutoVoice => this != off;
 }
 
-/// Update channel for GitHub sync.
+/// Which GitHub releases the app updates from.
 enum UpdateChannel {
-  stable, // Standard release tracking `main` branch & official stable Releases
-  beta;   // Beta/Test channel tracking latest pre-release or newest `release/v*` test build
+  /// Official stable releases.
+  stable,
 
-  static UpdateChannel fromId(String? id) {
-    if (id?.toLowerCase() == 'beta') return UpdateChannel.beta;
-    return UpdateChannel.stable;
-  }
+  /// The newest pre-release / test build.
+  beta;
+
+  static UpdateChannel fromId(String? id) =>
+      id?.toLowerCase() == 'beta' ? beta : stable;
 }
 
-/// Complete application configuration persisted locally.
+T? _byName<T extends Enum>(List<T> values, String? name) =>
+    values.where((v) => v.name == name).firstOrNull;
+
+/// All user settings, stored locally as one JSON object.
 class AppSettings {
   final String languageCode; // 'en' or 'zh'
-  final String themeMode;    // 'system', 'light', 'dark'
+  final String themeMode; // 'system', 'light' or 'dark'
 
-  // Monitored sources
+  // Sources
   final Set<MessageSource> enabledSources;
   final List<String> customAndroidPackages;
 
-  // Windows specific watchers
+  // Windows watchers
   final bool watchWindowsNotifications;
   final bool watchDesktopChatWindows;
   final bool watchClipboardSmart;
   final bool startWithWindows;
   final bool minimizeToTrayOnClose;
 
-  // Email polling
   final int emailPollIntervalMinutes;
 
   /// Captured messages older than this are deleted automatically (unless
   /// linked to a reminder). 0 keeps them forever.
   final int messageRetentionDays;
 
-  // Hybrid Analyzer
+  // Analyzer
   final AiProvider aiProvider;
   final String aiApiKey;
   final String aiBaseUrl;
@@ -128,14 +97,13 @@ class AppSettings {
   final List<String> vipContacts;
   final List<String> boostKeywords;
   final List<String> muteKeywords;
-  final int callThresholdScore;   // >= triggers Call-Style Alarm (default 70)
-  final int noticeThresholdScore; // >= triggers Standard Notice (default 40)
-  final int defaultLeadMinutes;   // remind X minutes before eventTime (default 10)
+  final int callThresholdScore; // at or above: call-style alarm
+  final int noticeThresholdScore; // at or above: standard notice
+  final int defaultLeadMinutes; // remind this long before the event
 
-  // Call-Style Alarm & Voice
+  // Call alarm and voice
   final AlarmSoundMode alarmSoundMode;
   final bool enableVoiceReadout;
-  final bool enableVibration;
   final int defaultSnoozeMinutes;
   final SpeechMode speechMode;
   final String ttsApiBaseUrl;
@@ -143,15 +111,15 @@ class AppSettings {
   final String ttsModel;
   final String ttsVoice;
 
-  // Local Wi-Fi (LAN) Sync between Android & Windows
-  final bool lanSyncServerEnabled; // Usually enabled on Windows PC
+  // LAN sync: the PC usually receives, the phone usually pushes.
+  final bool lanSyncServerEnabled;
   final int lanSyncPort;
   final String lanSyncToken;
-  final bool lanSyncPushEnabled;   // Usually enabled on Android to forward to PC
-  final String lanSyncTargetHost;  // e.g. '192.168.1.100'
+  final bool lanSyncPushEnabled;
+  final String lanSyncTargetHost; // e.g. '192.168.1.100'
   final int lanSyncTargetPort;
 
-  // GitHub auto-update checking
+  // Updates
   final bool autoCheckUpdates;
   final UpdateChannel updateChannel;
 
@@ -186,7 +154,6 @@ class AppSettings {
     this.defaultLeadMinutes = 10,
     this.alarmSoundMode = AlarmSoundMode.ringAndVibrate,
     this.enableVoiceReadout = true,
-    this.enableVibration = true,
     this.defaultSnoozeMinutes = 5,
     this.speechMode = SpeechMode.system,
     this.ttsApiBaseUrl = 'https://api.openai.com/v1',
@@ -210,54 +177,41 @@ class AppSettings {
   bool get effectiveAutoSpeak =>
       enableVoiceReadout && alarmSoundMode.allowsAutoVoice;
 
-  bool get isAiConfigured {
-    if (aiProvider == AiProvider.disabled) return false;
-    if (aiProvider == AiProvider.ollama) return true;
-    return aiApiKey.trim().isNotEmpty;
+  bool get isAiConfigured => switch (aiProvider) {
+    AiProvider.disabled => false,
+    AiProvider.ollama => true,
+    _ => aiApiKey.trim().isNotEmpty,
+  };
+
+  static String _or(String value, String fallback) {
+    final v = value.trim();
+    return v.isNotEmpty ? v : fallback;
   }
 
   String get effectiveTtsBaseUrl =>
-      ttsApiBaseUrl.trim().isNotEmpty ? ttsApiBaseUrl.trim() : 'https://api.openai.com/v1';
-
+      _or(ttsApiBaseUrl, 'https://api.openai.com/v1');
   String get effectiveTtsApiKey =>
-      ttsApiKey.trim().isNotEmpty
-          ? ttsApiKey.trim()
-          : (aiProvider == AiProvider.openai ? aiApiKey.trim() : '');
+      _or(ttsApiKey, aiProvider == AiProvider.openai ? aiApiKey.trim() : '');
+  String get effectiveTtsModel => _or(ttsModel, 'tts-1');
+  String get effectiveTtsVoice => _or(ttsVoice, 'nova');
+  String get effectiveBaseUrl => _or(aiBaseUrl, aiProvider.defaultBaseUrl);
+  String get effectiveModel => _or(aiModel, aiProvider.defaultModel);
 
-  String get effectiveTtsModel =>
-      ttsModel.trim().isNotEmpty ? ttsModel.trim() : 'tts-1';
-
-  String get effectiveTtsVoice =>
-      ttsVoice.trim().isNotEmpty ? ttsVoice.trim() : 'nova';
-
+  /// Local OpenAI-compatible TTS servers (Kokoro, ChatTTS, CosyVoice on this
+  /// machine or the LAN) need no key.
   bool get isNeuralTtsConfigured {
     if (speechMode != SpeechMode.neural) return false;
     final base = effectiveTtsBaseUrl.toLowerCase();
-    // Local OpenAI-compatible neural TTS servers (e.g. Kokoro/ChatTTS/CosyVoice on localhost/LAN) need no key
-    if (base.contains('127.0.0.1') || base.contains('localhost') || base.contains('192.168.')) {
-      return true;
-    }
-    return effectiveTtsApiKey.isNotEmpty;
+    return ['127.0.0.1', 'localhost', '192.168.'].any(base.contains) ||
+        effectiveTtsApiKey.isNotEmpty;
   }
 
-  String get effectiveBaseUrl =>
-      aiBaseUrl.trim().isNotEmpty ? aiBaseUrl.trim() : aiProvider.defaultBaseUrl;
-
-  String get effectiveModel =>
-      aiModel.trim().isNotEmpty ? aiModel.trim() : aiProvider.defaultModel;
-
-  /// All Android package names currently watched based on enabled sources + custom packages.
-  Set<String> get activeAndroidPackages {
-    final result = <String>{};
-    for (final s in enabledSources) {
-      result.addAll(s.androidPackages);
-    }
-    for (final pkg in customAndroidPackages) {
-      final clean = pkg.trim();
-      if (clean.isNotEmpty) result.add(clean);
-    }
-    return result;
-  }
+  /// Android packages to watch: those of enabled sources plus custom ones.
+  Set<String> get activeAndroidPackages => {
+    for (final s in enabledSources) ...s.androidPackages,
+    for (final pkg in customAndroidPackages)
+      if (pkg.trim().isNotEmpty) pkg.trim(),
+  };
 
   AppSettings copyWith({
     String? languageCode,
@@ -283,7 +237,6 @@ class AppSettings {
     int? defaultLeadMinutes,
     AlarmSoundMode? alarmSoundMode,
     bool? enableVoiceReadout,
-    bool? enableVibration,
     int? defaultSnoozeMinutes,
     SpeechMode? speechMode,
     String? ttsApiBaseUrl,
@@ -298,59 +251,53 @@ class AppSettings {
     int? lanSyncTargetPort,
     bool? autoCheckUpdates,
     UpdateChannel? updateChannel,
-  }) {
-    final nextMode = alarmSoundMode ?? this.alarmSoundMode;
-    return AppSettings(
-      languageCode: languageCode ?? this.languageCode,
-      themeMode: themeMode ?? this.themeMode,
-      enabledSources: enabledSources ?? this.enabledSources,
-      customAndroidPackages: customAndroidPackages ?? this.customAndroidPackages,
-      watchWindowsNotifications:
-          watchWindowsNotifications ?? this.watchWindowsNotifications,
-      watchDesktopChatWindows:
-          watchDesktopChatWindows ?? this.watchDesktopChatWindows,
-      watchClipboardSmart: watchClipboardSmart ?? this.watchClipboardSmart,
-      startWithWindows: startWithWindows ?? this.startWithWindows,
-      minimizeToTrayOnClose:
-          minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
-      emailPollIntervalMinutes:
-          emailPollIntervalMinutes ?? this.emailPollIntervalMinutes,
-      messageRetentionDays: messageRetentionDays ?? this.messageRetentionDays,
-      aiProvider: aiProvider ?? this.aiProvider,
-      aiApiKey: aiApiKey ?? this.aiApiKey,
-      aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
-      aiModel: aiModel ?? this.aiModel,
-      vipContacts: vipContacts ?? this.vipContacts,
-      boostKeywords: boostKeywords ?? this.boostKeywords,
-      muteKeywords: muteKeywords ?? this.muteKeywords,
-      callThresholdScore: callThresholdScore ?? this.callThresholdScore,
-      noticeThresholdScore: noticeThresholdScore ?? this.noticeThresholdScore,
-      defaultLeadMinutes: defaultLeadMinutes ?? this.defaultLeadMinutes,
-      alarmSoundMode: nextMode,
-      enableVoiceReadout: enableVoiceReadout ?? this.enableVoiceReadout,
-      enableVibration: enableVibration ??
-          (alarmSoundMode != null ? nextMode.vibrates : this.enableVibration),
-      defaultSnoozeMinutes: defaultSnoozeMinutes ?? this.defaultSnoozeMinutes,
-      speechMode: speechMode ?? this.speechMode,
-      ttsApiBaseUrl: ttsApiBaseUrl ?? this.ttsApiBaseUrl,
-      ttsApiKey: ttsApiKey ?? this.ttsApiKey,
-      ttsModel: ttsModel ?? this.ttsModel,
-      ttsVoice: ttsVoice ?? this.ttsVoice,
-      lanSyncServerEnabled: lanSyncServerEnabled ?? this.lanSyncServerEnabled,
-      lanSyncPort: lanSyncPort ?? this.lanSyncPort,
-      lanSyncToken: lanSyncToken ?? this.lanSyncToken,
-      lanSyncPushEnabled: lanSyncPushEnabled ?? this.lanSyncPushEnabled,
-      lanSyncTargetHost: lanSyncTargetHost ?? this.lanSyncTargetHost,
-      lanSyncTargetPort: lanSyncTargetPort ?? this.lanSyncTargetPort,
-      autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
-      updateChannel: updateChannel ?? this.updateChannel,
-    );
-  }
+  }) => AppSettings(
+    languageCode: languageCode ?? this.languageCode,
+    themeMode: themeMode ?? this.themeMode,
+    enabledSources: enabledSources ?? this.enabledSources,
+    customAndroidPackages: customAndroidPackages ?? this.customAndroidPackages,
+    watchWindowsNotifications:
+        watchWindowsNotifications ?? this.watchWindowsNotifications,
+    watchDesktopChatWindows:
+        watchDesktopChatWindows ?? this.watchDesktopChatWindows,
+    watchClipboardSmart: watchClipboardSmart ?? this.watchClipboardSmart,
+    startWithWindows: startWithWindows ?? this.startWithWindows,
+    minimizeToTrayOnClose: minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
+    emailPollIntervalMinutes:
+        emailPollIntervalMinutes ?? this.emailPollIntervalMinutes,
+    messageRetentionDays: messageRetentionDays ?? this.messageRetentionDays,
+    aiProvider: aiProvider ?? this.aiProvider,
+    aiApiKey: aiApiKey ?? this.aiApiKey,
+    aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
+    aiModel: aiModel ?? this.aiModel,
+    vipContacts: vipContacts ?? this.vipContacts,
+    boostKeywords: boostKeywords ?? this.boostKeywords,
+    muteKeywords: muteKeywords ?? this.muteKeywords,
+    callThresholdScore: callThresholdScore ?? this.callThresholdScore,
+    noticeThresholdScore: noticeThresholdScore ?? this.noticeThresholdScore,
+    defaultLeadMinutes: defaultLeadMinutes ?? this.defaultLeadMinutes,
+    alarmSoundMode: alarmSoundMode ?? this.alarmSoundMode,
+    enableVoiceReadout: enableVoiceReadout ?? this.enableVoiceReadout,
+    defaultSnoozeMinutes: defaultSnoozeMinutes ?? this.defaultSnoozeMinutes,
+    speechMode: speechMode ?? this.speechMode,
+    ttsApiBaseUrl: ttsApiBaseUrl ?? this.ttsApiBaseUrl,
+    ttsApiKey: ttsApiKey ?? this.ttsApiKey,
+    ttsModel: ttsModel ?? this.ttsModel,
+    ttsVoice: ttsVoice ?? this.ttsVoice,
+    lanSyncServerEnabled: lanSyncServerEnabled ?? this.lanSyncServerEnabled,
+    lanSyncPort: lanSyncPort ?? this.lanSyncPort,
+    lanSyncToken: lanSyncToken ?? this.lanSyncToken,
+    lanSyncPushEnabled: lanSyncPushEnabled ?? this.lanSyncPushEnabled,
+    lanSyncTargetHost: lanSyncTargetHost ?? this.lanSyncTargetHost,
+    lanSyncTargetPort: lanSyncTargetPort ?? this.lanSyncTargetPort,
+    autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
+    updateChannel: updateChannel ?? this.updateChannel,
+  );
 
   Map<String, dynamic> toJson() => {
     'languageCode': languageCode,
     'themeMode': themeMode,
-    'enabledSources': enabledSources.map((e) => e.id).toList(),
+    'enabledSources': [for (final s in enabledSources) s.id],
     'customAndroidPackages': customAndroidPackages,
     'watchWindowsNotifications': watchWindowsNotifications,
     'watchDesktopChatWindows': watchDesktopChatWindows,
@@ -371,6 +318,7 @@ class AppSettings {
     'defaultLeadMinutes': defaultLeadMinutes,
     'alarmSoundMode': alarmSoundMode.name,
     'enableVoiceReadout': enableVoiceReadout,
+    // Kept for older app versions, which read vibration from here.
     'enableVibration': effectiveVibrate,
     'defaultSnoozeMinutes': defaultSnoozeMinutes,
     'speechMode': speechMode.name,
@@ -390,67 +338,71 @@ class AppSettings {
 
   String encode() => jsonEncode(toJson());
 
+  /// Reads saved settings; anything missing or malformed takes its default.
   factory AppSettings.decode(String? raw) {
-    if (raw == null || raw.trim().isEmpty) return const AppSettings();
+    const d = AppSettings();
+    if (raw == null || raw.trim().isEmpty) return d;
     try {
       final map = jsonDecode(raw) as Map<String, dynamic>;
-      final sourcesRaw = (map['enabledSources'] as List?)?.cast<String>();
-      final parsedMode = map.containsKey('alarmSoundMode')
-          ? AlarmSoundMode.fromId(map['alarmSoundMode'] as String?)
-          : AlarmSoundMode.ringAndVibrate;
+      T get<T>(String key, T fallback) => map[key] as T? ?? fallback;
+      int n(String key, int fallback) =>
+          (map[key] as num?)?.toInt() ?? fallback;
+      List<String> list(String key) =>
+          (map[key] as List?)?.cast<String>() ?? const [];
+      final sources = (map['enabledSources'] as List?)?.cast<String>();
       return AppSettings(
-        languageCode: map['languageCode'] as String? ?? 'en',
-        themeMode: map['themeMode'] as String? ?? 'dark',
-        enabledSources: sourcesRaw != null
-            ? sourcesRaw.map(MessageSource.fromId).toSet()
-            : const AppSettings().enabledSources,
-        customAndroidPackages:
-            (map['customAndroidPackages'] as List?)?.cast<String>() ?? const [],
-        watchWindowsNotifications:
-            map['watchWindowsNotifications'] as bool? ?? true,
-        watchDesktopChatWindows:
-            map['watchDesktopChatWindows'] as bool? ?? true,
-        watchClipboardSmart: map['watchClipboardSmart'] as bool? ?? false,
-        startWithWindows: map['startWithWindows'] as bool? ?? false,
-        minimizeToTrayOnClose: map['minimizeToTrayOnClose'] as bool? ?? true,
-        emailPollIntervalMinutes:
-            (map['emailPollIntervalMinutes'] as num?)?.toInt() ?? 3,
-        messageRetentionDays:
-            (map['messageRetentionDays'] as num?)?.toInt() ?? 90,
+        languageCode: get('languageCode', d.languageCode),
+        themeMode: get('themeMode', d.themeMode),
+        enabledSources:
+            sources?.map(MessageSource.fromId).toSet() ?? d.enabledSources,
+        customAndroidPackages: list('customAndroidPackages'),
+        watchWindowsNotifications: get(
+          'watchWindowsNotifications',
+          d.watchWindowsNotifications,
+        ),
+        watchDesktopChatWindows: get(
+          'watchDesktopChatWindows',
+          d.watchDesktopChatWindows,
+        ),
+        watchClipboardSmart: get('watchClipboardSmart', d.watchClipboardSmart),
+        startWithWindows: get('startWithWindows', d.startWithWindows),
+        minimizeToTrayOnClose: get(
+          'minimizeToTrayOnClose',
+          d.minimizeToTrayOnClose,
+        ),
+        emailPollIntervalMinutes: n(
+          'emailPollIntervalMinutes',
+          d.emailPollIntervalMinutes,
+        ),
+        messageRetentionDays: n('messageRetentionDays', d.messageRetentionDays),
         aiProvider: AiProvider.fromId(map['aiProvider'] as String?),
-        aiApiKey: map['aiApiKey'] as String? ?? '',
-        aiBaseUrl: map['aiBaseUrl'] as String? ?? '',
-        aiModel: map['aiModel'] as String? ?? '',
-        vipContacts: (map['vipContacts'] as List?)?.cast<String>() ?? const [],
-        boostKeywords:
-            (map['boostKeywords'] as List?)?.cast<String>() ?? const [],
-        muteKeywords:
-            (map['muteKeywords'] as List?)?.cast<String>() ?? const [],
-        callThresholdScore:
-            (map['callThresholdScore'] as num?)?.toInt() ?? 70,
-        noticeThresholdScore:
-            (map['noticeThresholdScore'] as num?)?.toInt() ?? 40,
-        defaultLeadMinutes:
-            (map['defaultLeadMinutes'] as num?)?.toInt() ?? 10,
-        alarmSoundMode: parsedMode,
-        enableVoiceReadout: map['enableVoiceReadout'] as bool? ?? true,
-        enableVibration: parsedMode.vibrates,
-        defaultSnoozeMinutes:
-            (map['defaultSnoozeMinutes'] as num?)?.toInt() ?? 5,
+        aiApiKey: get('aiApiKey', d.aiApiKey),
+        aiBaseUrl: get('aiBaseUrl', d.aiBaseUrl),
+        aiModel: get('aiModel', d.aiModel),
+        vipContacts: list('vipContacts'),
+        boostKeywords: list('boostKeywords'),
+        muteKeywords: list('muteKeywords'),
+        callThresholdScore: n('callThresholdScore', d.callThresholdScore),
+        noticeThresholdScore: n('noticeThresholdScore', d.noticeThresholdScore),
+        defaultLeadMinutes: n('defaultLeadMinutes', d.defaultLeadMinutes),
+        alarmSoundMode: AlarmSoundMode.fromId(map['alarmSoundMode'] as String?),
+        enableVoiceReadout: get('enableVoiceReadout', d.enableVoiceReadout),
+        defaultSnoozeMinutes: n('defaultSnoozeMinutes', d.defaultSnoozeMinutes),
         speechMode: SpeechMode.fromId(map['speechMode'] as String?),
-        ttsApiBaseUrl:
-            map['ttsApiBaseUrl'] as String? ?? 'https://api.openai.com/v1',
-        ttsApiKey: map['ttsApiKey'] as String? ?? '',
-        ttsModel: map['ttsModel'] as String? ?? 'tts-1',
-        ttsVoice: map['ttsVoice'] as String? ?? 'nova',
-        lanSyncServerEnabled: map['lanSyncServerEnabled'] as bool? ?? false,
-        lanSyncPort: (map['lanSyncPort'] as num?)?.toInt() ?? 58721,
-        lanSyncToken: map['lanSyncToken'] as String? ?? '',
-        lanSyncPushEnabled: map['lanSyncPushEnabled'] as bool? ?? false,
-        lanSyncTargetHost: map['lanSyncTargetHost'] as String? ?? '',
-        lanSyncTargetPort:
-            (map['lanSyncTargetPort'] as num?)?.toInt() ?? 58721,
-        autoCheckUpdates: map['autoCheckUpdates'] as bool? ?? true,
+        ttsApiBaseUrl: get('ttsApiBaseUrl', d.ttsApiBaseUrl),
+        ttsApiKey: get('ttsApiKey', d.ttsApiKey),
+        ttsModel: get('ttsModel', d.ttsModel),
+        ttsVoice: get('ttsVoice', d.ttsVoice),
+        lanSyncServerEnabled: get(
+          'lanSyncServerEnabled',
+          d.lanSyncServerEnabled,
+        ),
+        lanSyncPort: n('lanSyncPort', d.lanSyncPort),
+        lanSyncToken: get('lanSyncToken', d.lanSyncToken),
+        lanSyncPushEnabled: get('lanSyncPushEnabled', d.lanSyncPushEnabled),
+        lanSyncTargetHost: get('lanSyncTargetHost', d.lanSyncTargetHost),
+        lanSyncTargetPort: n('lanSyncTargetPort', d.lanSyncTargetPort),
+        autoCheckUpdates: get('autoCheckUpdates', d.autoCheckUpdates),
         updateChannel: UpdateChannel.fromId(map['updateChannel'] as String?),
       );
     } catch (_) {

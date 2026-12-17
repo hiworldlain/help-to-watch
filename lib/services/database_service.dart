@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -160,14 +159,6 @@ class DatabaseService {
   }
 
   // -------------------- Captured Messages --------------------
-
-  bool hasMessageHash(String dedupeHash) {
-    final rows = _database.select(
-      'SELECT 1 FROM captured_messages WHERE dedupe_hash = ? LIMIT 1',
-      [dedupeHash],
-    );
-    return rows.isNotEmpty;
-  }
 
   /// Whether a message with [dedupeHash] was received within [window] of [at].
   bool hasRecentMessageHash(String dedupeHash, DateTime at, Duration window) {
@@ -347,13 +338,5 @@ class DatabaseService {
       map[col] = row[col];
     }
     return map;
-  }
-
-  /// Helper to safely remove temporary DB files if needed.
-  static Future<void> tryDeleteFile(String path) async {
-    try {
-      final f = File(path);
-      if (await f.exists()) await f.delete();
-    } catch (_) {}
   }
 }

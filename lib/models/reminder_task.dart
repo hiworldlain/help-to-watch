@@ -2,16 +2,11 @@ import 'message_source.dart';
 
 /// How the reminder alerts the user when due.
 enum AlertMode {
-  call,   // Full-screen incoming-call style ringing alarm + voice readout
+  call, // Full-screen incoming-call style ringing alarm + voice readout
   notice, // High-priority notification + alert chime
   silent; // Saved as remark / checklist item without ringing
 
-  static AlertMode fromId(String? id) {
-    for (final v in AlertMode.values) {
-      if (v.name == id?.toLowerCase()) return v;
-    }
-    return AlertMode.notice;
-  }
+  static AlertMode fromId(String? id) => _byName(values, id) ?? notice;
 }
 
 /// Lifecycle state of a reminder/remark task.
@@ -21,50 +16,31 @@ enum TaskStatus {
   done,
   dismissed;
 
-  static TaskStatus fromId(String? id) {
-    for (final v in TaskStatus.values) {
-      if (v.name == id?.toLowerCase()) return v;
-    }
-    return TaskStatus.pending;
-  }
+  static TaskStatus fromId(String? id) => _byName(values, id) ?? pending;
 }
 
 /// Logical category tag for tasks and remarks.
 enum TaskCategory {
-  meeting,
-  deadline,
-  finance,
-  travel,
-  work,
-  personal,
-  general;
+  meeting('Meeting', '会议'),
+  deadline('Deadline', '截止任务'),
+  finance('Finance', '账单/财务'),
+  travel('Travel', '出行/航班'),
+  work('Work', '工作'),
+  personal('Personal', '个人'),
+  general('General', '常规');
 
-  static TaskCategory fromId(String? id) {
-    for (final v in TaskCategory.values) {
-      if (v.name == id?.toLowerCase()) return v;
-    }
-    return TaskCategory.general;
-  }
+  final String _en;
+  final String _zh;
 
-  String label({bool zh = false}) {
-    switch (this) {
-      case TaskCategory.meeting:
-        return zh ? '会议' : 'Meeting';
-      case TaskCategory.deadline:
-        return zh ? '截止任务' : 'Deadline';
-      case TaskCategory.finance:
-        return zh ? '账单/财务' : 'Finance';
-      case TaskCategory.travel:
-        return zh ? '出行/航班' : 'Travel';
-      case TaskCategory.work:
-        return zh ? '工作' : 'Work';
-      case TaskCategory.personal:
-        return zh ? '个人' : 'Personal';
-      case TaskCategory.general:
-        return zh ? '常规' : 'General';
-    }
-  }
+  const TaskCategory(this._en, this._zh);
+
+  static TaskCategory fromId(String? id) => _byName(values, id) ?? general;
+
+  String label({bool zh = false}) => zh ? _zh : _en;
 }
+
+T? _byName<T extends Enum>(List<T> values, String? id) =>
+    values.where((v) => v.name == id?.toLowerCase()).firstOrNull;
 
 /// An actionable reminder & remark created automatically from a message or manually by the user.
 class ReminderTask {
@@ -75,10 +51,14 @@ class ReminderTask {
   final String sender;
   final String originalMessage;
   final String? sourceMessageId;
-  final DateTime? eventTime;     // The actual event/deadline time mentioned in the message
-  final DateTime? triggerTime;   // When the alarm/notice should ring (e.g. eventTime - leadMinutes)
+
+  /// The event or deadline the message mentions.
+  final DateTime? eventTime;
+
+  /// When the alarm or notice rings (usually [eventTime] minus the lead time).
+  final DateTime? triggerTime;
   final AlertMode alertMode;
-  final int importanceScore;     // 0..100
+  final int importanceScore; // 0..100
   final TaskCategory category;
   final TaskStatus status;
   final bool alarmTriggered;
@@ -104,12 +84,8 @@ class ReminderTask {
     required this.updatedAt,
   });
 
-  bool get isActive => status == TaskStatus.pending || status == TaskStatus.snoozed;
-
-  bool get isDueNow {
-    if (!isActive || alarmTriggered || triggerTime == null) return false;
-    return !triggerTime!.isAfter(DateTime.now());
-  }
+  bool get isActive =>
+      status == TaskStatus.pending || status == TaskStatus.snoozed;
 
   ReminderTask copyWith({
     String? id,
@@ -120,9 +96,7 @@ class ReminderTask {
     String? originalMessage,
     String? sourceMessageId,
     DateTime? eventTime,
-    bool clearEventTime = false,
     DateTime? triggerTime,
-    bool clearTriggerTime = false,
     AlertMode? alertMode,
     int? importanceScore,
     TaskCategory? category,
@@ -139,8 +113,8 @@ class ReminderTask {
       sender: sender ?? this.sender,
       originalMessage: originalMessage ?? this.originalMessage,
       sourceMessageId: sourceMessageId ?? this.sourceMessageId,
-      eventTime: clearEventTime ? null : (eventTime ?? this.eventTime),
-      triggerTime: clearTriggerTime ? null : (triggerTime ?? this.triggerTime),
+      eventTime: eventTime ?? this.eventTime,
+      triggerTime: triggerTime ?? this.triggerTime,
       alertMode: alertMode ?? this.alertMode,
       importanceScore: importanceScore ?? this.importanceScore,
       category: category ?? this.category,
@@ -171,8 +145,10 @@ class ReminderTask {
   };
 
   factory ReminderTask.fromMap(Map<String, dynamic> map) {
-    final eventMs = (map['event_time'] as num?)?.toInt();
-    final triggerMs = (map['trigger_time'] as num?)?.toInt();
+    DateTime? time(String key) => switch ((map[key] as num?)?.toInt()) {
+      final ms? => DateTime.fromMillisecondsSinceEpoch(ms),
+      null => null,
+    };
     return ReminderTask(
       id: map['id'] as String,
       title: map['title'] as String? ?? '',
@@ -181,19 +157,15 @@ class ReminderTask {
       sender: map['sender'] as String? ?? '',
       originalMessage: map['original_message'] as String? ?? '',
       sourceMessageId: map['source_message_id'] as String?,
-      eventTime: eventMs != null ? DateTime.fromMillisecondsSinceEpoch(eventMs) : null,
-      triggerTime: triggerMs != null ? DateTime.fromMillisecondsSinceEpoch(triggerMs) : null,
+      eventTime: time('event_time'),
+      triggerTime: time('trigger_time'),
       alertMode: AlertMode.fromId(map['alert_mode'] as String?),
       importanceScore: (map['importance_score'] as num?)?.toInt() ?? 50,
       category: TaskCategory.fromId(map['category'] as String?),
       status: TaskStatus.fromId(map['status'] as String?),
       alarmTriggered: ((map['alarm_triggered'] as num?)?.toInt() ?? 0) == 1,
-      createdAt: DateTime.fromMillisecondsSinceEpoch(
-        (map['created_at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
-      ),
-      updatedAt: DateTime.fromMillisecondsSinceEpoch(
-        (map['updated_at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
-      ),
+      createdAt: time('created_at') ?? DateTime.now(),
+      updatedAt: time('updated_at') ?? DateTime.now(),
     );
   }
 }

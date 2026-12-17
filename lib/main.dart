@@ -30,7 +30,9 @@ class HelpToWatchApp extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         return MaterialApp(
-          title: controller.settings.isZh ? '帮我看 Help to Watch' : 'Help to Watch',
+          title: controller.settings.isZh
+              ? '帮我看 Help to Watch'
+              : 'Help to Watch',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme(),
           darkTheme: AppTheme.darkTheme(),

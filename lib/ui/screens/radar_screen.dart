@@ -5,6 +5,7 @@ import '../../l10n/app_strings.dart';
 import '../../models/captured_message.dart';
 import '../../models/message_source.dart';
 import '../../services/app_controller.dart';
+import '../theme.dart';
 import '../widgets/message_tester_sheet.dart';
 import '../widgets/source_badge.dart';
 import '../widgets/task_editor_dialog.dart';
@@ -42,37 +43,40 @@ class _RadarScreenState extends State<RadarScreen> {
     final zh = c.settings.isZh;
     final s = S(zh);
     final isNarrow = MediaQuery.sizeOf(context).width < 600;
+    final pad = isNarrow ? 14.0 : 20.0;
+    final hiddenByFilters = _hasActiveFilters && c.messages.isNotEmpty;
 
     final query = _search.trim().toLowerCase();
     final filtered = c.messages.where((m) {
       if (_sourceFilter != null && m.source != _sourceFilter) return false;
       if (_usefulOnly && !m.isUseful) return false;
-      if (query.isNotEmpty) {
-        return m.sender.toLowerCase().contains(query) ||
-            m.subject.toLowerCase().contains(query) ||
-            m.body.toLowerCase().contains(query);
-      }
-      return true;
+      return query.isEmpty ||
+          [
+            m.sender,
+            m.subject,
+            m.body,
+          ].any((f) => f.toLowerCase().contains(query));
     }).toList();
 
     return Scaffold(
       body: ListView(
-        padding: EdgeInsets.fromLTRB(isNarrow ? 14 : 20, 14, isNarrow ? 14 : 20, 96),
+        padding: EdgeInsets.fromLTRB(pad, 14, pad, 96),
         children: [
-          // Responsive title row (Expanded text prevents mobile English overflow!)
+          // Expanded title so long English text doesn't overflow on phones.
           Row(
             children: [
-              const Icon(Icons.radar_rounded, color: Color(0xFF38BDF8)),
+              const Icon(Icons.radar_rounded, color: AppTheme.accentSky),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   s.radarTitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: (isNarrow
-                          ? Theme.of(context).textTheme.titleLarge
-                          : Theme.of(context).textTheme.headlineSmall)
-                      ?.copyWith(fontWeight: FontWeight.w800),
+                  style:
+                      (isNarrow
+                              ? Theme.of(context).textTheme.titleLarge
+                              : Theme.of(context).textTheme.headlineSmall)
+                          ?.copyWith(fontWeight: FontWeight.w800),
                 ),
               ),
               IconButton(
@@ -92,9 +96,7 @@ class _RadarScreenState extends State<RadarScreen> {
               FilledButton.icon(
                 onPressed: () async {
                   await MessageTesterSheet.show(context, c);
-                  if (mounted && _hasActiveFilters) {
-                    _resetFilters();
-                  }
+                  if (mounted && _hasActiveFilters) _resetFilters();
                 },
                 icon: const Icon(Icons.auto_awesome_rounded, size: 17),
                 label: Text(s.simulateMessage),
@@ -103,9 +105,7 @@ class _RadarScreenState extends State<RadarScreen> {
                 onPressed: () async {
                   final count = c.clearNoiseMessages();
                   // Reset filters so newly captured messages are always visible immediately
-                  if (_hasActiveFilters) {
-                    _resetFilters();
-                  }
+                  if (_hasActiveFilters) _resetFilters();
                   await c.onAppResumed();
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -175,20 +175,18 @@ class _RadarScreenState extends State<RadarScreen> {
                 child: Column(
                   children: [
                     Icon(
-                      _hasActiveFilters && c.messages.isNotEmpty
+                      hiddenByFilters
                           ? Icons.filter_list_off_rounded
                           : Icons.inbox_rounded,
                       size: 42,
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      _hasActiveFilters && c.messages.isNotEmpty
-                          ? s.hiddenByFilters
-                          : s.radarEmpty,
+                      hiddenByFilters ? s.hiddenByFilters : s.radarEmpty,
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
-                    if (_hasActiveFilters && c.messages.isNotEmpty) ...[
+                    if (hiddenByFilters) ...[
                       const SizedBox(height: 12),
                       FilledButton.tonalIcon(
                         onPressed: _resetFilters,
@@ -214,13 +212,10 @@ class _RadarScreenState extends State<RadarScreen> {
                     existing: task,
                     zh: zh,
                   );
-                  if (edited != null) {
-                    await c.saveTask(edited);
-                  }
+                  if (edited != null) await c.saveTask(edited);
                 },
-                onReanalyzeAi: () async {
-                  await c.createOrUpdateTaskFromMessage(msg, forceAi: true);
-                },
+                onReanalyzeAi: () =>
+                    c.createOrUpdateTaskFromMessage(msg, forceAi: true),
                 onDelete: () => c.deleteMessage(msg.id),
               ),
             ),
@@ -268,16 +263,18 @@ class _CapturedMessageCard extends StatelessWidget {
                 ScoreBadge(score: msg.importanceScore),
                 if (msg.isUseful)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.16),
+                      color: AppTheme.accentEmerald.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
                       zh ? '已提取提醒' : 'Task Linked',
                       style: const TextStyle(
-                        color: Color(0xFF10B981),
+                        color: AppTheme.accentEmerald,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
@@ -294,9 +291,8 @@ class _CapturedMessageCard extends StatelessWidget {
               msg.subject.isNotEmpty
                   ? '${msg.sender} — ${msg.subject}'
                   : msg.sender,
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(context).textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),
             Text(
@@ -309,9 +305,8 @@ class _CapturedMessageCard extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 '${msg.analysisEngine.toUpperCase()} · ${msg.analysisSummary}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: Theme.of(context).colorScheme.primary),
               ),
             ],
             const SizedBox(height: 10),

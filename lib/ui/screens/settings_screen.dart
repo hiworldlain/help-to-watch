@@ -5,10 +5,10 @@ import '../../l10n/app_strings.dart';
 import '../../models/app_settings.dart';
 import '../../services/app_controller.dart';
 import '../../services/app_updater_service.dart';
+import '../theme.dart';
 
-/// Settings screen for Bilingual Language switching (EN / 简体中文), Theme,
-/// GitHub Update Sync (`main` & Releases), Hybrid AI LLM API configuration,
-/// VIP contacts, keyword rules, and Call Alarm TTS.
+/// Language and theme, update channel and in-app updates, the optional AI
+/// analyzer, VIP and keyword rules, and the call alarm's voice settings.
 class SettingsScreen extends StatefulWidget {
   final AppController controller;
 
@@ -19,1038 +19,448 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late final TextEditingController _apiKeyCtrl;
-  late final TextEditingController _baseUrlCtrl;
-  late final TextEditingController _modelCtrl;
-  late final TextEditingController _vipCtrl;
-  late final TextEditingController _boostCtrl;
-  late final TextEditingController _muteCtrl;
-  late final TextEditingController _ttsBaseUrlCtrl;
-  late final TextEditingController _ttsApiKeyCtrl;
-  late final TextEditingController _ttsModelCtrl;
-  late final TextEditingController _ttsVoiceCtrl;
+  AppController get c => widget.controller;
+  AppSettings get st => c.settings;
+  S get s => S(st.isZh);
+  bool get zh => st.isZh;
+
+  late final _apiKey = TextEditingController(text: st.aiApiKey);
+  late final _baseUrl = TextEditingController(text: st.aiBaseUrl);
+  late final _model = TextEditingController(text: st.aiModel);
+  late final _vip = TextEditingController(text: st.vipContacts.join(', '));
+  late final _boost = TextEditingController(text: st.boostKeywords.join(', '));
+  late final _mute = TextEditingController(text: st.muteKeywords.join(', '));
+  late final _ttsBaseUrl = TextEditingController(text: st.ttsApiBaseUrl);
+  late final _ttsApiKey = TextEditingController(text: st.ttsApiKey);
+  late final _ttsModel = TextEditingController(text: st.ttsModel);
+  late final _ttsVoice = TextEditingController(text: st.ttsVoice);
+
+  late final _fields = [
+    _apiKey, _baseUrl, _model, _vip, _boost, //
+    _mute, _ttsBaseUrl, _ttsApiKey, _ttsModel, _ttsVoice,
+  ];
 
   bool _testingAi = false;
   String _aiTestMsg = '';
-
-  @override
-  void initState() {
-    super.initState();
-    final st = widget.controller.settings;
-    _apiKeyCtrl = TextEditingController(text: st.aiApiKey);
-    _baseUrlCtrl = TextEditingController(text: st.aiBaseUrl);
-    _modelCtrl = TextEditingController(text: st.aiModel);
-    _vipCtrl = TextEditingController(text: st.vipContacts.join(', '));
-    _boostCtrl = TextEditingController(text: st.boostKeywords.join(', '));
-    _muteCtrl = TextEditingController(text: st.muteKeywords.join(', '));
-    _ttsBaseUrlCtrl = TextEditingController(text: st.ttsApiBaseUrl);
-    _ttsApiKeyCtrl = TextEditingController(text: st.ttsApiKey);
-    _ttsModelCtrl = TextEditingController(text: st.ttsModel);
-    _ttsVoiceCtrl = TextEditingController(text: st.ttsVoice);
-  }
+  bool _isNarrow = false;
 
   @override
   void dispose() {
-    _apiKeyCtrl.dispose();
-    _baseUrlCtrl.dispose();
-    _modelCtrl.dispose();
-    _vipCtrl.dispose();
-    _boostCtrl.dispose();
-    _muteCtrl.dispose();
-    _ttsBaseUrlCtrl.dispose();
-    _ttsApiKeyCtrl.dispose();
-    _ttsModelCtrl.dispose();
-    _ttsVoiceCtrl.dispose();
+    for (final f in _fields) {
+      f.dispose();
+    }
     super.dispose();
   }
 
-  List<String> _splitCsv(String raw) => raw
+  void _set(AppSettings next) => c.updateSettings(next);
+
+  static List<String> _splitCsv(String raw) => raw
       .split(RegExp(r'[,，\n]'))
       .map((e) => e.trim())
       .where((e) => e.isNotEmpty)
       .toList();
 
   Future<void> _saveTextFields() async {
-    final st = widget.controller.settings;
-    await widget.controller.updateSettings(
+    await c.updateSettings(
       st.copyWith(
-        aiApiKey: _apiKeyCtrl.text.trim(),
-        aiBaseUrl: _baseUrlCtrl.text.trim(),
-        aiModel: _modelCtrl.text.trim(),
-        vipContacts: _splitCsv(_vipCtrl.text),
-        boostKeywords: _splitCsv(_boostCtrl.text),
-        muteKeywords: _splitCsv(_muteCtrl.text),
-        ttsApiBaseUrl: _ttsBaseUrlCtrl.text.trim(),
-        ttsApiKey: _ttsApiKeyCtrl.text.trim(),
-        ttsModel: _ttsModelCtrl.text.trim(),
-        ttsVoice: _ttsVoiceCtrl.text.trim(),
+        aiApiKey: _apiKey.text.trim(),
+        aiBaseUrl: _baseUrl.text.trim(),
+        aiModel: _model.text.trim(),
+        vipContacts: _splitCsv(_vip.text),
+        boostKeywords: _splitCsv(_boost.text),
+        muteKeywords: _splitCsv(_mute.text),
+        ttsApiBaseUrl: _ttsBaseUrl.text.trim(),
+        ttsApiKey: _ttsApiKey.text.trim(),
+        ttsModel: _ttsModel.text.trim(),
+        ttsVoice: _ttsVoice.text.trim(),
       ),
     );
+    if (mounted) _snack(zh ? '设置已保存！' : 'Settings saved!');
+  }
+
+  void _snack(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _testAi() async {
+    await _saveTextFields();
+    setState(() {
+      _testingAi = true;
+      _aiTestMsg = zh ? '正在测试 AI...' : 'Testing AI...';
+    });
+    final (_, msg) = await c.analyzer.aiService.testConnection(c.settings);
+    if (mounted) {
+      setState(() {
+        _testingAi = false;
+        _aiTestMsg = msg;
+      });
+    }
+  }
+
+  Future<void> _testCall() async {
+    await _saveTextFields();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          st.isZh ? '设置已保存！' : 'Settings saved!',
-        ),
-      ),
-    );
+    _snack(s.testReminderScheduled);
+    await c.triggerTestCallAlarm();
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = widget.controller;
-    final st = c.settings;
-    final zh = st.isZh;
-    final s = S(zh);
-    final isNarrow = MediaQuery.sizeOf(context).width < 600;
-    final upd = c.latestUpdate;
-
+    _isNarrow = MediaQuery.sizeOf(context).width < 600;
+    final pad = _isNarrow ? 14.0 : 20.0;
+    final text = Theme.of(context).textTheme;
     return Scaffold(
       body: ListView(
-        padding: EdgeInsets.fromLTRB(isNarrow ? 14 : 20, 16, isNarrow ? 14 : 20, 96),
+        padding: EdgeInsets.fromLTRB(pad, 16, pad, 96),
         children: [
           Text(
             s.settingsTitle,
-            style: (isNarrow
-                    ? Theme.of(context).textTheme.titleLarge
-                    : Theme.of(context).textTheme.headlineSmall)
-                ?.copyWith(fontWeight: FontWeight.w800),
+            style: (_isNarrow ? text.titleLarge : text.headlineSmall)?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
           ),
           const SizedBox(height: 16),
-
-          // 1. Version & GitHub main Update Sync Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.system_update_rounded,
-                        color: Color(0xFF10B981),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          s.updateSection,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(s.updateDesc, style: Theme.of(context).textTheme.bodySmall),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    alignment: WrapAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        s.updateChannelLabel,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      SegmentedButton<UpdateChannel>(
-                        segments: [
-                          ButtonSegment(
-                            value: UpdateChannel.stable,
-                            label: Text(s.updateChannelStable),
-                          ),
-                          ButtonSegment(
-                            value: UpdateChannel.beta,
-                            label: Text(s.updateChannelBeta),
-                          ),
-                        ],
-                        selected: {st.updateChannel},
-                        onSelectionChanged: (set) {
-                          c.updateSettings(
-                            st.copyWith(updateChannel: set.first),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .surfaceContainerHighest
-                          .withValues(alpha: 0.35),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${s.currentVersionLabel}: ${AppInfo.displayVersion}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${s.trackedSourceLabel}: ${st.updateChannel == UpdateChannel.beta ? s.updateChannelBeta : s.updateChannelStable}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        if (upd != null) ...[
-                          const SizedBox(height: 6),
-                          if (upd.error != null)
-                            Text(
-                              upd.error!,
-                              style: const TextStyle(color: Color(0xFFF43F5E), fontSize: 12),
-                            )
-                          else ...[
-                            if (upd.latestReleaseTag != null)
-                              Text(
-                                '${upd.isBetaBuild ? s.latestBetaLabel : s.latestReleaseLabel}: ${upd.latestReleaseTag}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                Icon(
-                                  upd.hasAnyUpdate
-                                      ? Icons.new_releases_rounded
-                                      : Icons.check_circle_rounded,
-                                  size: 16,
-                                  color: upd.hasAnyUpdate
-                                      ? const Color(0xFFF59E0B)
-                                      : const Color(0xFF10B981),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    upd.hasAnyUpdate
-                                        ? '${s.updateAvailableTitle}!'
-                                        : s.upToDate,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
-                                      color: upd.hasAnyUpdate
-                                          ? const Color(0xFFF59E0B)
-                                          : const Color(0xFF10B981),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                        if (c.updateProgress.stage != InAppUpdateStage.idle) ...[
-                          const SizedBox(height: 10),
-                          _buildInAppUpdateProgressBox(context, c, s),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(s.autoCheckUpdatesLabel),
-                    value: st.autoCheckUpdates,
-                    onChanged: (v) =>
-                        c.updateSettings(st.copyWith(autoCheckUpdates: v)),
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: (c.isCheckingUpdate || c.isUpdatingInApp)
-                            ? null
-                            : () => c.checkForUpdates(),
-                        icon: c.isCheckingUpdate
-                            ? const SizedBox(
-                                width: 15,
-                                height: 15,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.sync_rounded, size: 17),
-                        label: Text(
-                          c.isCheckingUpdate
-                              ? s.checkingUpdates
-                              : s.checkUpdateNow,
-                        ),
-                      ),
-                      if (upd?.canInstallInApp ?? false) ...[
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF10B981),
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: c.isUpdatingInApp
-                              ? null
-                              : () => c.startInAppUpdate(),
-                          icon: c.isUpdatingInApp
-                              ? const SizedBox(
-                                  width: 15,
-                                  height: 15,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.system_update_alt_rounded,
-                                  size: 17,
-                                ),
-                          label: Text(
-                            c.updateProgress.stage == InAppUpdateStage.failed
-                                ? s.retryInstallUpdate
-                                : s.installInAppNow,
-                          ),
-                        ),
-                      ] else if (upd?.hasAnyUpdate ?? false)
-                        FilledButton.tonalIcon(
-                          onPressed: () => c.openUpdateDownload(),
-                          icon: const Icon(Icons.download_rounded, size: 17),
-                          label: Text(s.downloadUpdate),
-                        ),
-                      if (upd?.hasAnyUpdate ?? false)
-                        OutlinedButton.icon(
-                          onPressed: () => c.openReleasePage(),
-                          icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                          label: Text(s.openReleases),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // 2. Language & Appearance (Responsive for narrow mobile screens)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.appearanceSection,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 12),
-                  if (isNarrow) ...[
-                    Text(
-                      s.languageLabel,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(value: 'en', label: Text('English')),
-                          ButtonSegment(value: 'zh', label: Text('简体中文')),
-                        ],
-                        selected: {st.languageCode},
-                        onSelectionChanged: (set) => c.updateSettings(
-                          st.copyWith(languageCode: set.first),
-                        ),
-                      ),
-                    ),
-                  ] else
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      alignment: WrapAlignment.spaceBetween,
-                      children: [
-                        Text(s.languageLabel),
-                        SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment(value: 'en', label: Text('English')),
-                            ButtonSegment(value: 'zh', label: Text('简体中文')),
-                          ],
-                          selected: {st.languageCode},
-                          onSelectionChanged: (set) => c.updateSettings(
-                            st.copyWith(languageCode: set.first),
-                          ),
-                        ),
-                      ],
-                    ),
-                  const SizedBox(height: 12),
-                  if (isNarrow) ...[
-                    Text(
-                      s.themeLabel,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<String>(
-                        segments: [
-                          ButtonSegment(value: 'dark', label: Text(s.themeDark)),
-                          ButtonSegment(
-                              value: 'light', label: Text(s.themeLight)),
-                          ButtonSegment(
-                              value: 'system', label: Text(s.themeSystem)),
-                        ],
-                        selected: {st.themeMode},
-                        onSelectionChanged: (set) =>
-                            c.updateSettings(st.copyWith(themeMode: set.first)),
-                      ),
-                    ),
-                  ] else
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      alignment: WrapAlignment.spaceBetween,
-                      children: [
-                        Text(s.themeLabel),
-                        SegmentedButton<String>(
-                          segments: [
-                            ButtonSegment(value: 'dark', label: Text(s.themeDark)),
-                            ButtonSegment(
-                                value: 'light', label: Text(s.themeLight)),
-                            ButtonSegment(
-                                value: 'system', label: Text(s.themeSystem)),
-                          ],
-                          selected: {st.themeMode},
-                          onSelectionChanged: (set) =>
-                              c.updateSettings(st.copyWith(themeMode: set.first)),
-                        ),
-                      ],
-                    ),
-                  const SizedBox(height: 14),
-                  DropdownButtonFormField<int>(
-                    key: const Key('message_retention_dropdown'),
-                    isExpanded: true,
-                    initialValue: st.messageRetentionDays,
-                    decoration: InputDecoration(
-                      labelText: s.messageRetentionLabel,
-                      helperText: s.messageRetentionHelp,
-                      helperMaxLines: 2,
-                    ),
-                    items: [
-                      for (final days in const [30, 90, 365, 0])
-                        DropdownMenuItem(
-                          value: days,
-                          child: Text(
-                            s.messageRetentionOption(days),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (days) {
-                      if (days != null) {
-                        c.updateSettings(st.copyWith(messageRetentionDays: days));
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // 3. Hybrid AI LLM Analyzer
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.auto_awesome_rounded,
-                          color: Color(0xFF818CF8)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          s.aiSection,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(s.aiDesc, style: Theme.of(context).textTheme.bodySmall),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<AiProvider>(
-                    isExpanded: true,
-                    initialValue: st.aiProvider,
-                    decoration: InputDecoration(labelText: s.aiProviderLabel),
-                    items: [
-                      DropdownMenuItem(
-                        value: AiProvider.disabled,
-                        child: Text(
-                          zh
-                              ? '仅使用离线内置解析引擎（免费/隐私）'
-                              : 'Offline Local Engine Only (Free & Private)',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const DropdownMenuItem(
-                        value: AiProvider.openai,
-                        child: Text('OpenAI (GPT-4o-mini)'),
-                      ),
-                      const DropdownMenuItem(
-                        value: AiProvider.gemini,
-                        child: Text('Google Gemini (gemini-2.5-flash)'),
-                      ),
-                      const DropdownMenuItem(
-                        value: AiProvider.deepseek,
-                        child: Text('DeepSeek (deepseek-chat)'),
-                      ),
-                      const DropdownMenuItem(
-                        value: AiProvider.ollama,
-                        child: Text('Local Ollama (127.0.0.1:11434)'),
-                      ),
-                      DropdownMenuItem(
-                        value: AiProvider.custom,
-                        child: Text(zh
-                            ? '自定义 OpenAI 兼容接口'
-                            : 'Custom OpenAI-Compatible API'),
-                      ),
-                    ],
-                    onChanged: (provider) {
-                      if (provider == null) return;
-                      _baseUrlCtrl.text = provider.defaultBaseUrl;
-                      _modelCtrl.text = provider.defaultModel;
-                      c.updateSettings(
-                        st.copyWith(
-                          aiProvider: provider,
-                          aiBaseUrl: provider.defaultBaseUrl,
-                          aiModel: provider.defaultModel,
-                        ),
-                      );
-                    },
-                  ),
-                  if (st.aiProvider != AiProvider.disabled) ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _apiKeyCtrl,
-                      obscureText: true,
-                      decoration: InputDecoration(labelText: s.aiApiKeyLabel),
-                    ),
-                    const SizedBox(height: 10),
-                    if (isNarrow) ...[
-                      TextField(
-                        controller: _baseUrlCtrl,
-                        decoration:
-                            InputDecoration(labelText: s.aiBaseUrlLabel),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _modelCtrl,
-                        decoration: InputDecoration(labelText: s.aiModelLabel),
-                      ),
-                    ] else
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: TextField(
-                              controller: _baseUrlCtrl,
-                              decoration:
-                                  InputDecoration(labelText: s.aiBaseUrlLabel),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: _modelCtrl,
-                              decoration:
-                                  InputDecoration(labelText: s.aiModelLabel),
-                            ),
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        FilledButton.tonal(
-                          onPressed: _saveTextFields,
-                          child: Text(s.save),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: _testingAi
-                              ? null
-                              : () async {
-                                  await _saveTextFields();
-                                  setState(() {
-                                    _testingAi = true;
-                                    _aiTestMsg =
-                                        zh ? '正在测试 AI...' : 'Testing AI...';
-                                  });
-                                  final (_, msg) = await c.analyzer.aiService
-                                      .testConnection(c.settings);
-                                  if (mounted) {
-                                    setState(() {
-                                      _testingAi = false;
-                                      _aiTestMsg = msg;
-                                    });
-                                  }
-                                },
-                          icon: const Icon(Icons.bolt_rounded, size: 16),
-                          label: Text(s.testAiConnection),
-                        ),
-                        if (_aiTestMsg.isNotEmpty)
-                          Text(
-                            _aiTestMsg,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // 4. VIP, Keywords & Threshold Rules
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.rulesSection,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _vipCtrl,
-                    decoration: InputDecoration(
-                      labelText: s.vipContactsLabel,
-                      hintText: zh ? '例如: 老板, 妈妈, 张经理' : 'e.g. Boss, Mom, Alex',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _boostCtrl,
-                    decoration: InputDecoration(
-                      labelText: s.boostKeywordsLabel,
-                      hintText: zh
-                          ? '例如: 面试, 合同, 航班'
-                          : 'e.g. interview, contract, flight',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _muteCtrl,
-                    decoration: InputDecoration(
-                      labelText: s.muteKeywordsLabel,
-                      hintText: zh
-                          ? '例如: 广告, 拼团, 推广'
-                          : 'e.g. newsletter, promo, sale',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '${s.callThresholdLabel}: ${st.callThresholdScore}%',
-                  ),
-                  Slider(
-                    value: st.callThresholdScore.toDouble(),
-                    min: 40,
-                    max: 95,
-                    divisions: 11,
-                    label: '${st.callThresholdScore}%',
-                    onChanged: (v) => c.updateSettings(
-                      st.copyWith(callThresholdScore: v.round()),
-                    ),
-                  ),
-                  Text(
-                    '${s.leadMinutesLabel}: ${st.defaultLeadMinutes} min',
-                  ),
-                  Slider(
-                    value: st.defaultLeadMinutes.toDouble(),
-                    min: 0,
-                    max: 60,
-                    divisions: 12,
-                    label: '${st.defaultLeadMinutes}m',
-                    onChanged: (v) => c.updateSettings(
-                      st.copyWith(defaultLeadMinutes: v.round()),
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton(
-                      onPressed: _saveTextFields,
-                      child: Text(s.save),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // 5. Call-Style Alarm & Voice Readout (System TTS Diagnostics + Optional Neural TTS API)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.record_voice_over_rounded,
-                          color: Color(0xFF34D399)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          s.alarmSection,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<AlarmSoundMode>(
-                    isExpanded: true,
-                    initialValue: st.alarmSoundMode,
-                    decoration: InputDecoration(
-                      labelText: s.alarmSoundModeLabel,
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: AlarmSoundMode.ringAndVibrate,
-                        child: Text(
-                          s.alarmModeRingVibrate,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: AlarmSoundMode.vibrateOnly,
-                        child: Text(
-                          s.alarmModeVibrateOnly,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: AlarmSoundMode.off,
-                        child: Text(
-                          s.alarmModeOff,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                    onChanged: (mode) {
-                      if (mode != null) {
-                        c.updateSettings(st.copyWith(alarmSoundMode: mode));
-                      }
-                    },
-                  ),
-                  if (st.alarmSoundMode == AlarmSoundMode.off) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      s.alarmModeOffHint,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: const Color(0xFFF59E0B),
-                          ),
-                    ),
-                  ],
-                  const SizedBox(height: 4),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(s.voiceReadoutLabel),
-                    value: st.enableVoiceReadout,
-                    onChanged: st.alarmSoundMode == AlarmSoundMode.off
-                        ? null
-                        : (v) => c.updateSettings(
-                              st.copyWith(enableVoiceReadout: v),
-                            ),
-                  ),
-                  const SizedBox(height: 8),
-
-                  const SizedBox(height: 4),
-                  Text(
-                    s.testReminderHint,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 8),
-                  FilledButton.icon(
-                    onPressed: () async {
-                      await _saveTextFields();
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(s.testReminderScheduled)),
-                      );
-                      await c.triggerTestCallAlarm();
-                    },
-                    icon: const Icon(Icons.ring_volume_rounded, size: 17),
-                    label: Text(s.testCallNow),
-                  ),
-                  const SizedBox(height: 8),
-                  Theme(
-                    data: Theme.of(context)
-                        .copyWith(dividerColor: Colors.transparent),
-                    child: ExpansionTile(
-                      key: ValueKey(st.speechMode),
-                      tilePadding: EdgeInsets.zero,
-                      childrenPadding: const EdgeInsets.only(bottom: 8),
-                      title: Text(s.advancedVoiceSettings),
-                      initiallyExpanded: st.speechMode == SpeechMode.neural,
-                      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                  // Device Voice Diagnostics Box
-                  Builder(
-                    builder: (context) {
-                      final diag = c.ttsDiagnostics;
-                      final missing = !diag.hasChineseVoice || !diag.hasEnglishVoice;
-                      return Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest
-                              .withValues(alpha: 0.35),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${s.voiceDiagTitle}: ${diag.engineName.isEmpty ? (zh ? '本机语音引擎' : 'System TTS') : diag.engineName}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: [
-                                Chip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text(
-                                    '中文语音: ${diag.hasChineseVoice ? 'OK' : '未检测到'}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: diag.hasChineseVoice
-                                          ? const Color(0xFF10B981)
-                                          : const Color(0xFFF59E0B),
-                                    ),
-                                  ),
-                                ),
-                                Chip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text(
-                                    'English: ${diag.hasEnglishVoice ? 'OK' : 'Missing'}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: diag.hasEnglishVoice
-                                          ? const Color(0xFF10B981)
-                                          : const Color(0xFFF59E0B),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (missing && st.speechMode == SpeechMode.system) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                s.missingVoiceHint,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 12),
-
-                  DropdownButtonFormField<SpeechMode>(
-                    isExpanded: true,
-                    initialValue: st.speechMode,
-                    decoration:
-                        InputDecoration(labelText: s.speechEngineModeLabel),
-                    items: [
-                      DropdownMenuItem(
-                        value: SpeechMode.system,
-                        child: Text(s.speechSystemMode),
-                      ),
-                      DropdownMenuItem(
-                        value: SpeechMode.neural,
-                        child: Text(s.speechNeuralMode),
-                      ),
-                    ],
-                    onChanged: (mode) {
-                      if (mode != null) {
-                        c.updateSettings(st.copyWith(speechMode: mode));
-                      }
-                    },
-                  ),
-
-                  if (st.speechMode == SpeechMode.neural) ...[
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _ttsBaseUrlCtrl,
-                      decoration: InputDecoration(labelText: s.ttsBaseUrlLabel),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _ttsApiKeyCtrl,
-                      obscureText: true,
-                      decoration: InputDecoration(labelText: s.ttsApiKeyLabel),
-                    ),
-                    const SizedBox(height: 10),
-                    if (isNarrow) ...[
-                      TextField(
-                        controller: _ttsModelCtrl,
-                        decoration: InputDecoration(labelText: s.ttsModelLabel),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _ttsVoiceCtrl,
-                        decoration: InputDecoration(labelText: s.ttsVoiceLabel),
-                      ),
-                    ] else
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _ttsModelCtrl,
-                              decoration:
-                                  InputDecoration(labelText: s.ttsModelLabel),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: _ttsVoiceCtrl,
-                              decoration:
-                                  InputDecoration(labelText: s.ttsVoiceLabel),
-                            ),
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton.tonal(
-                        onPressed: _saveTextFields,
-                        child: Text(s.save),
-                      ),
-                    ),
-                  ],
-
-                        const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          onPressed: () => c.nativeBridge.openTtsSettings(),
-                          icon: const Icon(Icons.settings_voice_rounded, size: 17),
-                          label: Text(s.openSystemVoiceSettings),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          for (final section in [
+            _updateSection(),
+            _appearanceSection(),
+            _aiSection(),
+            _rulesSection(),
+            _alarmSection(),
+          ]) ...[section, const SizedBox(height: 14)],
         ],
       ),
     );
   }
 
-  Widget _buildInAppUpdateProgressBox(
-    BuildContext context,
-    AppController c,
-    S s,
+  // ───────────────────────── Shared pieces ─────────────────────────
+
+  Widget _gap([double h = 10]) => SizedBox(height: h);
+
+  Widget _field(
+    TextEditingController ctrl,
+    String label, {
+    String? hint,
+    bool obscure = false,
+  }) => TextField(
+    controller: ctrl,
+    obscureText: obscure,
+    decoration: InputDecoration(labelText: label, hintText: hint),
+  );
+
+  /// Two fields side by side, stacked on narrow screens.
+  Widget _fieldPair(Widget first, Widget second, {int firstFlex = 1}) =>
+      _isNarrow
+      ? Column(children: [first, _gap(), second])
+      : Row(
+          children: [
+            Expanded(flex: firstFlex, child: first),
+            const SizedBox(width: 10),
+            Expanded(child: second),
+          ],
+        );
+
+  /// A label and segmented control, stacked full-width on narrow screens.
+  Widget _segmented<T>(
+    String label,
+    Map<T, String> options,
+    T selected,
+    ValueChanged<T> onChanged,
   ) {
+    final control = SegmentedButton<T>(
+      segments: [
+        for (final MapEntry(:key, :value) in options.entries)
+          ButtonSegment(value: key, label: Text(value)),
+      ],
+      selected: {selected},
+      onSelectionChanged: (set) => onChanged(set.first),
+    );
+    const bold = TextStyle(fontWeight: FontWeight.w600);
+    if (_isNarrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: bold),
+          _gap(8),
+          SizedBox(width: double.infinity, child: control),
+        ],
+      );
+    }
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.spaceBetween,
+      children: [Text(label), control],
+    );
+  }
+
+  Widget _dropdown<T>(
+    String label,
+    T value,
+    Map<T, String> options,
+    ValueChanged<T> onChanged, {
+    Key? key,
+    String? helper,
+  }) => DropdownButtonFormField<T>(
+    key: key,
+    isExpanded: true,
+    initialValue: value,
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: helper,
+      helperMaxLines: 2,
+    ),
+    items: [
+      for (final MapEntry(:key, :value) in options.entries)
+        DropdownMenuItem(
+          value: key,
+          child: Text(value, overflow: TextOverflow.ellipsis),
+        ),
+    ],
+    onChanged: (v) {
+      if (v != null) onChanged(v);
+    },
+  );
+
+  Widget _saveButton({bool tonal = true}) => Align(
+    alignment: Alignment.centerRight,
+    child: tonal
+        ? FilledButton.tonal(onPressed: _saveTextFields, child: Text(s.save))
+        : FilledButton(onPressed: _saveTextFields, child: Text(s.save)),
+  );
+
+  // ───────────────────────── 1. Updates ─────────────────────────
+
+  Widget _updateSection() {
+    final upd = c.latestUpdate;
+    final hasUpdate = upd?.hasAnyUpdate ?? false;
+    final busy = c.isUpdatingInApp;
+    return SectionCard(
+      title: s.updateSection,
+      icon: Icons.system_update_rounded,
+      iconColor: AppTheme.accentEmerald,
+      description: s.updateDesc,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Text(
+              s.updateChannelLabel,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            SegmentedButton<UpdateChannel>(
+              segments: [
+                ButtonSegment(
+                  value: UpdateChannel.stable,
+                  label: Text(s.updateChannelStable),
+                ),
+                ButtonSegment(
+                  value: UpdateChannel.beta,
+                  label: Text(s.updateChannelBeta),
+                ),
+              ],
+              selected: {st.updateChannel},
+              onSelectionChanged: (set) =>
+                  _set(st.copyWith(updateChannel: set.first)),
+            ),
+          ],
+        ),
+        _gap(12),
+        _versionPanel(),
+        _gap(),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(s.autoCheckUpdatesLabel),
+          value: st.autoCheckUpdates,
+          onChanged: (v) => _set(st.copyWith(autoCheckUpdates: v)),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: c.isCheckingUpdate || busy ? null : c.checkForUpdates,
+              icon: c.isCheckingUpdate
+                  ? const ButtonSpinner()
+                  : const Icon(Icons.sync_rounded, size: 17),
+              label: Text(
+                c.isCheckingUpdate ? s.checkingUpdates : s.checkUpdateNow,
+              ),
+            ),
+            if (upd?.canInstallInApp ?? false)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.accentEmerald,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: busy ? null : c.startInAppUpdate,
+                icon: busy
+                    ? const ButtonSpinner(color: Colors.white)
+                    : const Icon(Icons.system_update_alt_rounded, size: 17),
+                label: Text(
+                  c.updateProgress.stage == InAppUpdateStage.failed
+                      ? s.retryInstallUpdate
+                      : s.installInAppNow,
+                ),
+              )
+            else if (hasUpdate)
+              FilledButton.tonalIcon(
+                onPressed: c.openUpdateDownload,
+                icon: const Icon(Icons.download_rounded, size: 17),
+                label: Text(s.downloadUpdate),
+              ),
+            if (hasUpdate)
+              OutlinedButton.icon(
+                onPressed: c.openReleasePage,
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                label: Text(s.openReleases),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _versionPanel() {
+    final upd = c.latestUpdate;
+    final small = Theme.of(context).textTheme.bodySmall;
+    final beta = st.updateChannel == UpdateChannel.beta;
+    return InfoPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${s.currentVersionLabel}: ${AppInfo.displayVersion}',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          _gap(4),
+          Text(
+            '${s.trackedSourceLabel}: ${beta ? s.updateChannelBeta : s.updateChannelStable}',
+            style: small,
+          ),
+          if (upd != null) ...[
+            _gap(6),
+            if (upd.error != null)
+              Text(
+                upd.error!,
+                style: const TextStyle(
+                  color: AppTheme.accentRose,
+                  fontSize: 12,
+                ),
+              )
+            else ...[
+              if (upd.latestReleaseTag != null)
+                Text(
+                  '${upd.isBetaBuild ? s.latestBetaLabel : s.latestReleaseLabel}: ${upd.latestReleaseTag}',
+                  style: small,
+                ),
+              _gap(6),
+              _updateStatusRow(upd.hasAnyUpdate),
+            ],
+          ],
+          if (c.updateProgress.stage != InAppUpdateStage.idle) ...[
+            _gap(),
+            _inAppUpdateProgress(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _updateStatusRow(bool hasUpdate) {
+    final color = hasUpdate ? AppTheme.accentAmber : AppTheme.accentEmerald;
+    return Row(
+      children: [
+        Icon(
+          hasUpdate ? Icons.new_releases_rounded : Icons.check_circle_rounded,
+          size: 16,
+          color: color,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            hasUpdate ? '${s.updateAvailableTitle}!' : s.upToDate,
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+              color: color,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _inAppUpdateProgress() {
     final prog = c.updateProgress;
     final stage = prog.stage;
-
-    String statusText;
-    Color accentColor = const Color(0xFF6366F1);
-    IconData icon = Icons.downloading_rounded;
-
-    switch (stage) {
-      case InAppUpdateStage.downloading:
-        final pctStr = prog.fraction != null ? ' ${prog.percent}%' : '';
-        final bytesStr = prog.formattedBytes.isNotEmpty
-            ? ' (${prog.formattedBytes})'
-            : '';
-        statusText = '${s.downloadingUpdate}$pctStr$bytesStr';
-        accentColor = const Color(0xFF6366F1);
-        icon = Icons.downloading_rounded;
-      case InAppUpdateStage.verifying:
-        statusText = s.verifyingUpdate;
-        accentColor = const Color(0xFF0EA5E9);
-        icon = Icons.verified_user_rounded;
-      case InAppUpdateStage.installing:
-        statusText = s.launchingInstaller;
-        accentColor = const Color(0xFF10B981);
-        icon = Icons.install_mobile_rounded;
-      case InAppUpdateStage.permissionRequired:
-        statusText = s.installPermissionRequiredHint;
-        accentColor = const Color(0xFFF59E0B);
-        icon = Icons.security_update_warning_rounded;
-      case InAppUpdateStage.completed:
-        statusText = s.installerLaunchedHint;
-        accentColor = const Color(0xFF10B981);
-        icon = Icons.check_circle_rounded;
-      case InAppUpdateStage.failed:
-        statusText = prog.errorMessage ?? 'Update installation failed';
-        accentColor = const Color(0xFFF43F5E);
-        icon = Icons.error_outline_rounded;
-      case InAppUpdateStage.idle:
-        return const SizedBox.shrink();
-    }
-
-    return Container(
-      key: const Key('in_app_update_progress_box'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: accentColor.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: accentColor.withValues(alpha: 0.35)),
+    final (String text, Color accent, IconData icon) = switch (stage) {
+      InAppUpdateStage.idle => ('', AppTheme.accentIndigo, Icons.downloading),
+      InAppUpdateStage.downloading => (
+        [
+          s.downloadingUpdate,
+          if (prog.fraction != null) ' ${prog.percent}%',
+          if (prog.formattedBytes.isNotEmpty) ' (${prog.formattedBytes})',
+        ].join(),
+        AppTheme.accentIndigo,
+        Icons.downloading_rounded,
       ),
+      InAppUpdateStage.verifying => (
+        s.verifyingUpdate,
+        const Color(0xFF0EA5E9),
+        Icons.verified_user_rounded,
+      ),
+      InAppUpdateStage.installing => (
+        s.launchingInstaller,
+        AppTheme.accentEmerald,
+        Icons.install_mobile_rounded,
+      ),
+      InAppUpdateStage.permissionRequired => (
+        s.installPermissionRequiredHint,
+        AppTheme.accentAmber,
+        Icons.security_update_warning_rounded,
+      ),
+      InAppUpdateStage.completed => (
+        s.installerLaunchedHint,
+        AppTheme.accentEmerald,
+        Icons.check_circle_rounded,
+      ),
+      InAppUpdateStage.failed => (
+        prog.errorMessage ?? 'Update installation failed',
+        AppTheme.accentRose,
+        Icons.error_outline_rounded,
+      ),
+    };
+    if (stage == InAppUpdateStage.idle) return const SizedBox.shrink();
+
+    return InfoPanel(
+      key: const Key('in_app_update_progress_box'),
+      accent: accent,
+      padding: const EdgeInsets.all(10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 17, color: accentColor),
+              Icon(icon, size: 17, color: accent),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  statusText,
+                  text,
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: accentColor,
+                    color: accent,
                   ),
                 ),
               ),
             ],
           ),
           if (prog.isBusy) ...[
-            const SizedBox(height: 8),
+            _gap(8),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
@@ -1058,22 +468,314 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ? prog.fraction
                     : null,
                 minHeight: 6,
-                color: accentColor,
+                color: accent,
               ),
             ),
           ],
           if (stage == InAppUpdateStage.permissionRequired) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: () => c.openInstallPermissionSettings(),
-                  icon: const Icon(Icons.settings_rounded, size: 15),
-                  label: Text(s.grantInstallPermission),
-                ),
-              ],
+            _gap(8),
+            FilledButton.tonalIcon(
+              onPressed: c.openInstallPermissionSettings,
+              icon: const Icon(Icons.settings_rounded, size: 15),
+              label: Text(s.grantInstallPermission),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────── 2. Appearance ─────────────────────────
+
+  Widget _appearanceSection() => SectionCard(
+    title: s.appearanceSection,
+    children: [
+      _segmented(
+        s.languageLabel,
+        const {'en': 'English', 'zh': '简体中文'},
+        st.languageCode,
+        (v) => _set(st.copyWith(languageCode: v)),
+      ),
+      _gap(12),
+      _segmented(
+        s.themeLabel,
+        {'dark': s.themeDark, 'light': s.themeLight, 'system': s.themeSystem},
+        st.themeMode,
+        (v) => _set(st.copyWith(themeMode: v)),
+      ),
+      _gap(14),
+      _dropdown<int>(
+        s.messageRetentionLabel,
+        st.messageRetentionDays,
+        {
+          for (final d in const [30, 90, 365, 0])
+            d: s.messageRetentionOption(d),
+        },
+        (d) => _set(st.copyWith(messageRetentionDays: d)),
+        key: const Key('message_retention_dropdown'),
+        helper: s.messageRetentionHelp,
+      ),
+    ],
+  );
+
+  // ───────────────────────── 3. AI analyzer ─────────────────────────
+
+  void _selectProvider(AiProvider p) {
+    _baseUrl.text = p.defaultBaseUrl;
+    _model.text = p.defaultModel;
+    _set(
+      st.copyWith(
+        aiProvider: p,
+        aiBaseUrl: p.defaultBaseUrl,
+        aiModel: p.defaultModel,
+      ),
+    );
+  }
+
+  Widget _aiSection() => SectionCard(
+    title: s.aiSection,
+    icon: Icons.auto_awesome_rounded,
+    iconColor: AppTheme.accentViolet,
+    description: s.aiDesc,
+    children: [
+      _dropdown<AiProvider>(s.aiProviderLabel, st.aiProvider, {
+        AiProvider.disabled: zh
+            ? '仅使用离线内置解析引擎（免费/隐私）'
+            : 'Offline Local Engine Only (Free & Private)',
+        AiProvider.openai: 'OpenAI (GPT-4o-mini)',
+        AiProvider.gemini: 'Google Gemini (gemini-2.5-flash)',
+        AiProvider.deepseek: 'DeepSeek (deepseek-chat)',
+        AiProvider.ollama: 'Local Ollama (127.0.0.1:11434)',
+        AiProvider.custom: zh
+            ? '自定义 OpenAI 兼容接口'
+            : 'Custom OpenAI-Compatible API',
+      }, _selectProvider),
+      if (st.aiProvider != AiProvider.disabled) ...[
+        _gap(),
+        _field(_apiKey, s.aiApiKeyLabel, obscure: true),
+        _gap(),
+        _fieldPair(
+          _field(_baseUrl, s.aiBaseUrlLabel),
+          _field(_model, s.aiModelLabel),
+          firstFlex: 2,
+        ),
+        _gap(12),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton.tonal(onPressed: _saveTextFields, child: Text(s.save)),
+            OutlinedButton.icon(
+              onPressed: _testingAi ? null : _testAi,
+              icon: const Icon(Icons.bolt_rounded, size: 16),
+              label: Text(s.testAiConnection),
+            ),
+            if (_aiTestMsg.isNotEmpty)
+              Text(_aiTestMsg, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      ],
+    ],
+  );
+
+  // ───────────────────────── 4. Rules ─────────────────────────
+
+  Widget _slider(
+    String label,
+    int value,
+    String unit,
+    double min,
+    double max,
+    int divisions,
+    AppSettings Function(int) apply,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label),
+      Slider(
+        value: value.toDouble(),
+        min: min,
+        max: max,
+        divisions: divisions,
+        label: '$value$unit',
+        onChanged: (v) => _set(apply(v.round())),
+      ),
+    ],
+  );
+
+  Widget _rulesSection() => SectionCard(
+    title: s.rulesSection,
+    children: [
+      _field(
+        _vip,
+        s.vipContactsLabel,
+        hint: zh ? '例如: 老板, 妈妈, 张经理' : 'e.g. Boss, Mom, Alex',
+      ),
+      _gap(),
+      _field(
+        _boost,
+        s.boostKeywordsLabel,
+        hint: zh ? '例如: 面试, 合同, 航班' : 'e.g. interview, contract, flight',
+      ),
+      _gap(),
+      _field(
+        _mute,
+        s.muteKeywordsLabel,
+        hint: zh ? '例如: 广告, 拼团, 推广' : 'e.g. newsletter, promo, sale',
+      ),
+      _gap(12),
+      _slider(
+        '${s.callThresholdLabel}: ${st.callThresholdScore}%',
+        st.callThresholdScore,
+        '%',
+        40,
+        95,
+        11,
+        (v) => st.copyWith(callThresholdScore: v),
+      ),
+      _slider(
+        '${s.leadMinutesLabel}: ${st.defaultLeadMinutes} min',
+        st.defaultLeadMinutes,
+        'm',
+        0,
+        60,
+        12,
+        (v) => st.copyWith(defaultLeadMinutes: v),
+      ),
+      _saveButton(tonal: false),
+    ],
+  );
+
+  // ───────────────────────── 5. Call alarm & voice ─────────────────────────
+
+  Widget _alarmSection() {
+    final off = st.alarmSoundMode == AlarmSoundMode.off;
+    final small = Theme.of(context).textTheme.bodySmall;
+    return SectionCard(
+      title: s.alarmSection,
+      icon: Icons.record_voice_over_rounded,
+      iconColor: AppTheme.accentMint,
+      children: [
+        _dropdown<AlarmSoundMode>(s.alarmSoundModeLabel, st.alarmSoundMode, {
+          AlarmSoundMode.ringAndVibrate: s.alarmModeRingVibrate,
+          AlarmSoundMode.vibrateOnly: s.alarmModeVibrateOnly,
+          AlarmSoundMode.off: s.alarmModeOff,
+        }, (m) => _set(st.copyWith(alarmSoundMode: m))),
+        if (off) ...[
+          _gap(6),
+          Text(
+            s.alarmModeOffHint,
+            style: small?.copyWith(color: AppTheme.accentAmber),
+          ),
+        ],
+        _gap(4),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(s.voiceReadoutLabel),
+          value: st.enableVoiceReadout,
+          onChanged: off
+              ? null
+              : (v) => _set(st.copyWith(enableVoiceReadout: v)),
+        ),
+        _gap(12),
+        Text(s.testReminderHint, style: small),
+        _gap(8),
+        FilledButton.icon(
+          onPressed: _testCall,
+          icon: const Icon(Icons.ring_volume_rounded, size: 17),
+          label: Text(s.testCallNow),
+        ),
+        _gap(8),
+        Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            key: ValueKey(st.speechMode),
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            title: Text(s.advancedVoiceSettings),
+            initiallyExpanded: st.speechMode == SpeechMode.neural,
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: _advancedVoice(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _advancedVoice() => [
+    _voiceDiagnostics(),
+    _gap(12),
+    _dropdown<SpeechMode>(s.speechEngineModeLabel, st.speechMode, {
+      SpeechMode.system: s.speechSystemMode,
+      SpeechMode.neural: s.speechNeuralMode,
+    }, (m) => _set(st.copyWith(speechMode: m))),
+    if (st.speechMode == SpeechMode.neural) ...[
+      _gap(),
+      _field(_ttsBaseUrl, s.ttsBaseUrlLabel),
+      _gap(),
+      _field(_ttsApiKey, s.ttsApiKeyLabel, obscure: true),
+      _gap(),
+      _fieldPair(
+        _field(_ttsModel, s.ttsModelLabel),
+        _field(_ttsVoice, s.ttsVoiceLabel),
+      ),
+      _gap(),
+      _saveButton(),
+    ],
+    _gap(12),
+    OutlinedButton.icon(
+      onPressed: c.nativeBridge.openTtsSettings,
+      icon: const Icon(Icons.settings_voice_rounded, size: 17),
+      label: Text(s.openSystemVoiceSettings),
+    ),
+  ];
+
+  Widget _voiceChip(String label, bool ok) => Chip(
+    visualDensity: VisualDensity.compact,
+    label: Text(
+      label,
+      style: TextStyle(
+        fontSize: 11,
+        color: ok ? AppTheme.accentEmerald : AppTheme.accentAmber,
+      ),
+    ),
+  );
+
+  Widget _voiceDiagnostics() {
+    final diag = c.ttsDiagnostics;
+    final engine = diag.engineName.isNotEmpty
+        ? diag.engineName
+        : (zh ? '本机语音引擎' : 'System TTS');
+    final missing = !diag.hasChineseVoice || !diag.hasEnglishVoice;
+    return InfoPanel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${s.voiceDiagTitle}: $engine',
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          ),
+          _gap(6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _voiceChip(
+                '中文语音: ${diag.hasChineseVoice ? 'OK' : '未检测到'}',
+                diag.hasChineseVoice,
+              ),
+              _voiceChip(
+                'English: ${diag.hasEnglishVoice ? 'OK' : 'Missing'}',
+                diag.hasEnglishVoice,
+              ),
+            ],
+          ),
+          if (missing && st.speechMode == SpeechMode.system) ...[
+            _gap(6),
+            Text(
+              s.missingVoiceHint,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
         ],
