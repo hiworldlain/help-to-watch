@@ -17,6 +17,8 @@ object NativeEventStore {
     private const val KEY_EVENTS = "pending_events"
     private const val KEY_WATCHED_PACKAGES = "watched_packages"
     private const val KEY_ALARMS = "scheduled_alarms"
+    private const val KEY_FIRED = "fired_alarms"
+    private const val FIRED_RETENTION_MS = 7L * 24 * 60 * 60 * 1000
     private const val MAX_BUFFERED_EVENTS = 150
 
     @Volatile
@@ -123,30 +125,103 @@ object NativeEventStore {
         return result
     }
 
+    private fun readJson(prefs: android.content.SharedPreferences, key: String): JSONObject =
+        try {
+            JSONObject(prefs.getString(key, "{}") ?: "{}")
+        } catch (_: Throwable) {
+            JSONObject()
+        }
+
+    /** Stores a pending alarm and forgets any earlier "fired" record for the same task. */
     @Synchronized
     fun saveAlarmRecord(context: Context, payload: JSONObject) {
         val taskId = payload.optString("taskId")
         if (taskId.isEmpty()) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val root = try {
-            JSONObject(prefs.getString(KEY_ALARMS, "{}") ?: "{}")
-        } catch (_: Throwable) {
-            JSONObject()
-        }
-        root.put(taskId, payload)
-        prefs.edit().putString(KEY_ALARMS, root.toString()).apply()
+        val alarms = readJson(prefs, KEY_ALARMS)
+        val fired = readJson(prefs, KEY_FIRED)
+        alarms.put(taskId, payload)
+        fired.remove(taskId)
+        prefs.edit()
+            .putString(KEY_ALARMS, alarms.toString())
+            .putString(KEY_FIRED, fired.toString())
+            .apply()
     }
 
+    /**
+     * Forgets a task's pending alarm. A "fired" record is kept on purpose: it is only
+     * replaced when a new alarm is set ([saveAlarmRecord]), so cancelling after an edit
+     * can never make an alarm that already rang look new again.
+     */
     @Synchronized
     fun removeAlarmRecord(context: Context, taskId: String) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val root = try {
-            JSONObject(prefs.getString(KEY_ALARMS, "{}") ?: "{}")
-        } catch (_: Throwable) {
-            return
+        val alarms = readJson(prefs, KEY_ALARMS)
+        alarms.remove(taskId)
+        prefs.edit().putString(KEY_ALARMS, alarms.toString()).apply()
+    }
+
+    /**
+     * Moves a task's alarm from pending to fired in one write, so Dart never sees it
+     * as neither. Dart reads this through [getAlarmState] and does not ring it again.
+     * Fired records older than 7 days are pruned.
+     */
+    @Synchronized
+    fun markAlarmFired(context: Context, taskId: String, triggerAtMs: Long) {
+        if (taskId.isEmpty()) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val alarms = readJson(prefs, KEY_ALARMS)
+        val fired = readJson(prefs, KEY_FIRED)
+        val now = System.currentTimeMillis()
+
+        alarms.remove(taskId)
+        fired.put(taskId, JSONObject().apply {
+            put("triggerAtMs", triggerAtMs)
+            put("firedAtMs", now)
+        })
+
+        val stale = mutableListOf<String>()
+        val keys = fired.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val firedAt = fired.optJSONObject(k)?.optLong("firedAtMs", 0L) ?: 0L
+            if (now - firedAt > FIRED_RETENTION_MS) stale.add(k)
         }
-        root.remove(taskId)
-        prefs.edit().putString(KEY_ALARMS, root.toString()).apply()
+        stale.forEach { fired.remove(it) }
+
+        prefs.edit()
+            .putString(KEY_ALARMS, alarms.toString())
+            .putString(KEY_FIRED, fired.toString())
+            .apply()
+    }
+
+    /** True when Android lets this app set exact alarms (always true before Android 12). */
+    fun canScheduleExact(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return alarmManager.canScheduleExactAlarms()
+    }
+
+    /**
+     * What native knows about a task's alarm, for Dart's scheduler:
+     * state = "pending" | "fired" | "none", the trigger time of that record,
+     * and whether exact alarms are allowed.
+     */
+    @Synchronized
+    fun getAlarmState(context: Context, taskId: String): Map<String, Any?> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val pending = readJson(prefs, KEY_ALARMS).optJSONObject(taskId)
+        val fired = readJson(prefs, KEY_FIRED).optJSONObject(taskId)
+        val (state, triggerAtMs) = when {
+            pending != null -> "pending" to pending.optLong("triggerAtMs", 0L)
+            fired != null -> "fired" to fired.optLong("triggerAtMs", 0L)
+            else -> "none" to null
+        }
+        return mapOf(
+            "state" to state,
+            "triggerAtMs" to triggerAtMs,
+            "exactAllowed" to canScheduleExact(context)
+        )
     }
 
     @Synchronized
