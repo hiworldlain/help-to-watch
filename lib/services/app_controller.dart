@@ -162,7 +162,7 @@ class AppController extends ChangeNotifier {
       // Start background timers
       _schedulerTimer = Timer.periodic(
         const Duration(seconds: 2),
-        (_) => _tickReminderScheduler(),
+        (_) => tickReminderScheduler(),
       );
 
       if (Platform.isWindows) {
@@ -812,7 +812,7 @@ class AppController extends ChangeNotifier {
     if (task.alertMode == AlertMode.silent) return;
     if (!task.triggerTime!.isAfter(DateTime.now())) return;
 
-    if (Platform.isAndroid) {
+    if (nativeBridge.isAndroid) {
       await nativeBridge.scheduleNativeAlarm(
         taskId: task.id,
         title: task.title,
@@ -830,7 +830,10 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _tickReminderScheduler() async {
+  /// Rings or notifies every active task whose trigger time has passed.
+  /// Runs every 2 seconds from [init]; tests call it directly.
+  @visibleForTesting
+  Future<void> tickReminderScheduler() async {
     if (_activeCallTask != null) return;
     final now = DateTime.now();
     for (final task in _tasks) {
@@ -869,7 +872,7 @@ class AppController extends ChangeNotifier {
   /// without stacking a second Flutter overlay underneath.
   /// On Windows / desktop / tests, renders the 100% opaque Flutter CallAlarmOverlay.
   Future<void> triggerCallAlarmForTask(ReminderTask task) async {
-    if (!Platform.isAndroid) {
+    if (!nativeBridge.isAndroid) {
       _activeCallTask = task;
       notifyListeners();
     } else {
