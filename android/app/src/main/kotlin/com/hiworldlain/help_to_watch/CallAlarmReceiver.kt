@@ -105,7 +105,8 @@ class CallAlarmReceiver : BroadcastReceiver() {
         val sourceLabel = payload.optString("sourceLabel", "Message")
         val isCallStyle = payload.optBoolean("isCallStyle", true)
 
-        NativeEventStore.removeAlarmRecord(context, taskId)
+        // Record that this alarm rang, so the Dart scheduler does not ring it again.
+        NativeEventStore.markAlarmFired(context, taskId, payload.optLong("triggerAtMs", 0L))
         ensureChannels(context)
 
         if (!isCallStyle) {
