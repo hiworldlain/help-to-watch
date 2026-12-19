@@ -234,6 +234,40 @@ void main() {
       expect(bridge.rings, isEmpty);
     });
 
+    test('editing a rung task without changing its time does not ring again', () async {
+      await start();
+      final trigger = DateTime.now().subtract(const Duration(minutes: 1));
+      await controller.saveTask(makeTask('t9', trigger: trigger));
+      bridge.alarmStates['t9'] = NativeAlarmState(
+        NativeAlarmStatus.fired,
+        triggerAtMs: trigger.millisecondsSinceEpoch,
+      );
+      await controller.tickReminderScheduler();
+      expect(stored('t9').alarmTriggered, isTrue);
+
+      // The task editor always saves alarmTriggered = false.
+      await controller.saveTask(
+        stored('t9').copyWith(remark: 'bring slides', alarmTriggered: false),
+      );
+      await controller.tickReminderScheduler();
+
+      expect(stored('t9').alarmTriggered, isTrue);
+      expect(stored('t9').remark, 'bring slides');
+      expect(bridge.rings, isEmpty);
+    });
+
+    test('failed native query waits instead of ringing', () async {
+      await start();
+      final trigger = DateTime.now().subtract(const Duration(minutes: 1));
+      await controller.saveTask(makeTask('t10', trigger: trigger));
+      bridge.alarmStates['t10'] = const NativeAlarmState(NativeAlarmStatus.unknown);
+
+      await controller.tickReminderScheduler();
+
+      expect(bridge.rings, isEmpty);
+      expect(stored('t10').alarmTriggered, isFalse);
+    });
+
     test('saveTask to silent cancels native alarm', () async {
       await start();
       final trigger = DateTime.now().add(const Duration(hours: 1));
