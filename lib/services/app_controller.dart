@@ -123,6 +123,7 @@ class AppController extends ChangeNotifier {
     }
 
     _settings = db.loadSettings();
+    _ensureUsableLanPin();
     _reloadFromDb();
 
     if (!inMemory) {
@@ -943,7 +944,21 @@ class AppController extends ChangeNotifier {
 
   // -------------------- Settings Management --------------------
 
+  /// Replaces a missing, too-short or publicly known pairing PIN (older
+  /// versions shipped the same default PIN on every install) with a random one.
+  void _ensureUsableLanPin() {
+    if (LanSyncService.isUsablePin(_settings.lanSyncToken)) return;
+    _settings = _settings.copyWith(
+      lanSyncToken: LanSyncService.generatePairingPin(),
+    );
+    db.saveSettings(_settings);
+  }
+
   Future<void> updateSettings(AppSettings next) async {
+    if (!LanSyncService.isUsablePin(next.lanSyncToken)) {
+      // Never store an empty or weak PIN: keep the current (valid) one.
+      next = next.copyWith(lanSyncToken: _settings.lanSyncToken);
+    }
     final lanServerChanged =
         next.lanSyncServerEnabled != _settings.lanSyncServerEnabled ||
         next.lanSyncPort != _settings.lanSyncPort ||

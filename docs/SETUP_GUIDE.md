@@ -47,8 +47,15 @@ Help to Watch connects via encrypted read-only TLS IMAP (`BODY.PEEK`) so your un
 Since Android receives full push notifications from **WeChat, QQ, WhatsApp, Instagram, and Facebook**, pairing your Android phone to your Windows PC gives your PC 100% live visibility into every mobile app over your home/office Wi-Fi with zero cloud cost:
 
 1. Connect both your Windows PC and Android phone to the **same Wi-Fi network**.
-2. On **Windows PC**: Open **Sources (`监控源`)** → enable **LAN Sync Receiver Server (`开启本机接收服务`)**. Note the displayed **LAN IP** (e.g. `192.168.1.100`), **Port** (`58721`), and **Pairing PIN** (e.g. `847291`). Allow Windows Firewall private network access if prompted.
+2. On **Windows PC**: Open **Sources (`监控源`)** → enable **LAN Sync Receiver Server (`开启本机接收服务`)**. Note the displayed **LAN IP** (e.g. `192.168.1.100`), **Port** (`58721`), and **Pairing PIN** (a random code created for your device, e.g. `K7M2QX9PRA`). Allow Windows Firewall private network access if prompted.
 3. On **Android Phone**: Open **Sources (`监控源`)** → enter your PC's **LAN IP**, **Port**, and **Pairing PIN** → tap **Test Connection (`测试连接`)** → enable **Forward Captured Messages to PC (`开启推送到电脑`)**.
+
+**Security notes (安全说明):**
+- Each install gets its own random Pairing PIN on first launch. Tap **Random PIN (`随机强 PIN`)** to create a new one; the PIN must be at least 6 characters.
+- The PIN is never sent over the network. Each request is signed with it (HMAC-SHA256) and stamped with the time, so **both devices' clocks must be within 5 minutes** of each other.
+- After 10 wrong-PIN attempts from one device, the PC ignores that device for 10 minutes.
+- Messages still travel unencrypted over your Wi-Fi, so only use LAN Sync on networks you trust (home or office, not public Wi-Fi).
+- **Upgrading from v1.1.0 or older:** the old shared default PIN is replaced with a random one, and both devices must run the new version. Copy the PC's new PIN into the phone again.
 
 ---
 
@@ -66,4 +73,28 @@ The built-in offline EN/中文 engine works with zero API keys. For complex mult
 - Help to Watch automatically checks GitHub Releases and the `main` branch on startup (configurable in **Settings → Updates**).
 - You can also tap the **Update icon** in the top bar (mobile) / side rail (Windows) or open **Settings → Updates (GitHub main Sync) → Check for Updates** anytime.
 - When a newer version is available, tap **Download Update (`立即下载更新`)** to open the direct `.apk` (Android) or `-setup.exe` (Windows x64) installer download immediately.
+
+---
+
+## 7. Android Release Signing (for maintainers / 维护者：安卓发布签名)
+
+Android installs an update over an existing app only if both are signed with the **same key**. The release workflow therefore signs every APK with one permanent keystore stored in GitHub repository secrets. Create it **once** and keep a backup: if it is lost, every user has to uninstall and reinstall.
+
+1. Create the keystore on your own computer (choose your own strong passwords):
+   ```bash
+   keytool -genkey -v -keystore help-to-watch-release.jks -storetype PKCS12 -keyalg RSA -keysize 4096 -validity 10000 -alias helptowatch
+   ```
+2. Encode it for GitHub:
+   ```bash
+   base64 -w0 help-to-watch-release.jks > keystore.b64
+   ```
+   (macOS: `base64 -i help-to-watch-release.jks -o keystore.b64`)
+3. In the repository on GitHub, open **Settings → Secrets and variables → Actions** and add:
+   - `ANDROID_KEYSTORE_BASE64` — the contents of `keystore.b64`
+   - `ANDROID_KEYSTORE_PASSWORD` — the keystore password
+   - `ANDROID_KEY_ALIAS` — `helptowatch` (or the alias you chose)
+   - `ANDROID_KEY_PASSWORD` — the key password (for PKCS12, the same as the keystore password)
+4. Store the `.jks` file and passwords in a password manager, then delete `keystore.b64`. Never commit either file.
+
+The release workflow stops with an error if any of these secrets is missing, so it can never publish an APK that existing users cannot update to.
 

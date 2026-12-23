@@ -48,22 +48,30 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter test
-      - name: Generate Release Signing Keystore
+      # Android only installs an update over an existing app when both are
+      # signed with the same key, so every release must use this one
+      # permanent keystore. It lives in repository secrets, never in git.
+      # See docs/SETUP_GUIDE.md ("Android release signing") to create it.
+      - name: Restore Release Signing Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          keytool -genkey -v \
-            -keystore android/app/release-keystore.jks \
-            -storetype PKCS12 \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -alias helptowatch \
-            -storepass helptowatch2026 \
-            -keypass helptowatch2026 \
-            -dname "CN=Help to Watch, OU=hiworldlain, O=HelpToWatch, L=Internet, S=Global, C=US"
-          cat << 'EOF' > android/key.properties
-          storePassword=helptowatch2026
-          keyPassword=helptowatch2026
-          keyAlias=helptowatch
-          storeFile=release-keystore.jks
-          EOF
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is not set. Releases must be signed with the permanent key so in-app updates install. See docs/SETUP_GUIDE.md."
+              exit 1
+            fi
+          done
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release-keystore.jks
+          {
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "storeFile=release-keystore.jks"
+          } > android/key.properties
       - name: Build Signed Android APK
         run: |
           flutter build apk --release \
