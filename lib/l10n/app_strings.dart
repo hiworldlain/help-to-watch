@@ -251,4 +251,7 @@ class S {
       ? '当前筛选条件隐藏了已捕获的消息，点击下方按钮显示全部。'
       : 'Captured messages are currently hidden by active filters. Tap below to show all.';
   String get regeneratePin => zh ? '随机强 PIN' : 'Random PIN';
+  String get lanPinTooWeak => zh
+      ? '配对 PIN 码至少需要 6 位，且不能使用旧版默认 PIN。可点击“随机强 PIN”生成。'
+      : 'The pairing PIN must be at least 6 characters and not the old default. Tap "Random PIN" to create one.';
 }
