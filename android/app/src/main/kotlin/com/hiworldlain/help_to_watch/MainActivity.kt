@@ -193,6 +193,11 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                 result.success(true)
             }
 
+            "getAlarmState" -> {
+                val taskId = call.argument<String>("taskId") ?: ""
+                result.success(NativeEventStore.getAlarmState(applicationContext, taskId))
+            }
+
             "triggerCallNow" -> {
                 val payload = JSONObject().apply {
                     put("taskId", call.argument<String>("taskId") ?: "demo")

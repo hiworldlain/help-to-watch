@@ -36,6 +36,51 @@ class PlatformPermissionStatus {
   }
 }
 
+/// What the native Android alarm store knows about one task's alarm.
+enum NativeAlarmStatus {
+  /// An alarm is set and has not fired yet.
+  pending,
+
+  /// The alarm fired (or was reported as missed after a reboot).
+  fired,
+
+  /// Native has no record of this task.
+  none,
+
+  /// The query failed; treat like [pending] and ask again next tick.
+  unknown,
+}
+
+class NativeAlarmState {
+  final NativeAlarmStatus status;
+
+  /// The trigger time the native record was set for, in epoch milliseconds.
+  final int? triggerAtMs;
+
+  /// False when Android refused exact alarms, so the alarm may fire late.
+  final bool exactAllowed;
+
+  const NativeAlarmState(
+    this.status, {
+    this.triggerAtMs,
+    this.exactAllowed = true,
+  });
+
+  factory NativeAlarmState.fromMap(Map<dynamic, dynamic>? map) {
+    final status = switch (map?['state']) {
+      'pending' => NativeAlarmStatus.pending,
+      'fired' => NativeAlarmStatus.fired,
+      'none' => NativeAlarmStatus.none,
+      _ => NativeAlarmStatus.unknown,
+    };
+    return NativeAlarmState(
+      status,
+      triggerAtMs: (map?['triggerAtMs'] as num?)?.toInt(),
+      exactAllowed: map?['exactAllowed'] as bool? ?? true,
+    );
+  }
+}
+
 /// Unified MethodChannel & EventChannel bridge to our native Kotlin engine (Android)
 /// and native Win32 C++ engine (Windows x64).
 class NativePlatformBridge {
@@ -181,6 +226,22 @@ class NativePlatformBridge {
     try {
       await _channel.invokeMethod('cancelAlarm', {'taskId': taskId});
     } catch (_) {}
+  }
+
+  /// Asks the native Android alarm store what happened to a task's alarm.
+  /// Off Android there is no native alarm, so the answer is [NativeAlarmStatus.none].
+  /// If the query itself fails, the answer is [NativeAlarmStatus.unknown].
+  Future<NativeAlarmState> getNativeAlarmState(String taskId) async {
+    if (!isAndroid) return const NativeAlarmState(NativeAlarmStatus.none);
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getAlarmState',
+        {'taskId': taskId},
+      );
+      return NativeAlarmState.fromMap(raw);
+    } catch (_) {
+      return const NativeAlarmState(NativeAlarmStatus.unknown);
+    }
   }
 
   /// Triggers an immediate native call-style alarm screen on Android or topmost ringing alert on Windows.

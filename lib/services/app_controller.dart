@@ -20,6 +20,21 @@ import 'ringtone_generator.dart';
 import 'update_service.dart';
 import 'windows_toast_reader.dart';
 
+/// What the reminder scheduler does with one due task.
+enum _Delivery {
+  /// Ring it now (call screen or notice, by the task's alert mode).
+  ring,
+
+  /// Too late to ring: show a "missed reminder" notice instead.
+  missed,
+
+  /// Already handled (native rang it, or the task is silent): just mark it.
+  quiet,
+
+  /// The native alarm is still expected to ring: check again next tick.
+  wait,
+}
+
 /// Central application controller coordinating storage, platform capture engines,
 /// IMAP email polling, LAN sync, hybrid message analysis, GitHub updates, and call-style alarms.
 class AppController extends ChangeNotifier {
@@ -142,6 +157,16 @@ class AppController extends ChangeNotifier {
       if (Platform.isAndroid) {
         await nativeBridge.requestRebindNotificationListener();
         await drainAndroidPendingEvents();
+        // Re-arm native alarms for upcoming reminders, in case Android dropped them
+        // (force-stop, battery killer). Setting an alarm again just replaces it.
+        for (final task in _tasks) {
+          if (task.isActive && !task.alarmTriggered) {
+            final t = task.triggerTime;
+            if (t != null && t.isAfter(DateTime.now())) {
+              await _schedulePlatformAlarmIfNeeded(task);
+            }
+          }
+        }
         // Periodic lightweight drain safety-net in case EventChannel pauses in background
         _androidDrainTimer = Timer.periodic(
           const Duration(seconds: 3),
@@ -162,7 +187,7 @@ class AppController extends ChangeNotifier {
       // Start background timers
       _schedulerTimer = Timer.periodic(
         const Duration(seconds: 2),
-        (_) => _tickReminderScheduler(),
+        (_) => tickReminderScheduler(),
       );
 
       if (Platform.isWindows) {
@@ -719,7 +744,23 @@ class AppController extends ChangeNotifier {
   // -------------------- Reminder Task & Remark CRUD --------------------
 
   Future<void> saveTask(ReminderTask task) async {
-    final updated = task.copyWith(updatedAt: DateTime.now());
+    final now = DateTime.now();
+    var updated = task.copyWith(updatedAt: now);
+
+    // The editor always saves alarmTriggered = false. If the reminder already rang
+    // and its time did not change, keep it marked, or it would ring a second time.
+    final previous = db.getTaskById(task.id);
+    final sameTime = previous?.triggerTime?.millisecondsSinceEpoch ==
+        task.triggerTime?.millisecondsSinceEpoch;
+    if (previous != null &&
+        previous.alarmTriggered &&
+        !task.alarmTriggered &&
+        sameTime &&
+        task.triggerTime != null &&
+        !task.triggerTime!.isAfter(now)) {
+      updated = updated.copyWith(alarmTriggered: true);
+    }
+
     db.upsertTask(updated);
     if (updated.isActive) {
       await _schedulePlatformAlarmIfNeeded(updated);
@@ -807,12 +848,20 @@ class AppController extends ChangeNotifier {
     return DateFormat('yyyy-MM-dd HH:mm').format(dt);
   }
 
+  /// Sets the native Android alarm for a task, or cancels it when the task should
+  /// no longer ring natively (inactive, no time, silent, or time already passed),
+  /// so an edit never leaves an old native alarm behind.
   Future<void> _schedulePlatformAlarmIfNeeded(ReminderTask task) async {
-    if (!task.isActive || task.triggerTime == null) return;
-    if (task.alertMode == AlertMode.silent) return;
-    if (!task.triggerTime!.isAfter(DateTime.now())) return;
+    final shouldRingNatively = task.isActive &&
+        task.triggerTime != null &&
+        task.alertMode != AlertMode.silent &&
+        task.triggerTime!.isAfter(DateTime.now());
+    if (!shouldRingNatively) {
+      await nativeBridge.cancelNativeAlarm(task.id);
+      return;
+    }
 
-    if (Platform.isAndroid) {
+    if (nativeBridge.isAndroid) {
       await nativeBridge.scheduleNativeAlarm(
         taskId: task.id,
         title: task.title,
@@ -830,38 +879,136 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> _tickReminderScheduler() async {
-    if (_activeCallTask != null) return;
-    final now = DateTime.now();
-    for (final task in _tasks) {
-      if (!task.isActive || task.alarmTriggered || task.triggerTime == null) {
-        continue;
-      }
-      if (!task.triggerTime!.isAfter(now)) {
-        // Mark triggered so it doesn't loop every 2 seconds
-        final marked = task.copyWith(alarmTriggered: true, updatedAt: now);
-        db.upsertTask(marked);
-        _reloadFromDb();
+  /// On Android, a reminder this late is shown as "missed" instead of ringing.
+  static const Duration missedAfter = Duration(minutes: 10);
 
-        if (task.alertMode == AlertMode.call) {
-          await triggerCallAlarmForTask(marked);
-          return;
-        } else if (task.alertMode == AlertMode.notice) {
+  /// On Android, how long Dart waits for a pending native alarm before taking over.
+  /// Longer when Android refused exact alarms, because those can fire late.
+  static const Duration nativeGraceExact = Duration(minutes: 2);
+  static const Duration nativeGraceInexact = Duration(minutes: 15);
+
+  bool _schedulerBusy = false;
+
+  /// Delivers every active task whose trigger time has passed.
+  /// Runs every 2 seconds from [init]; tests call it directly.
+  ///
+  /// On Android the native alarm owns ringing. Dart asks it what happened and
+  /// only rings when the native alarm never had the task or was lost. Other
+  /// platforms ring from here, as before.
+  @visibleForTesting
+  Future<void> tickReminderScheduler() async {
+    if (_schedulerBusy || _activeCallTask != null) return;
+    _schedulerBusy = true;
+    try {
+      await _deliverDueTasks();
+    } finally {
+      _schedulerBusy = false;
+    }
+  }
+
+  Future<void> _deliverDueTasks() async {
+    final now = DateTime.now();
+    final due = _tasks
+        .where((t) =>
+            t.isActive &&
+            !t.alarmTriggered &&
+            t.triggerTime != null &&
+            !t.triggerTime!.isAfter(now))
+        .toList();
+
+    for (final snapshot in due) {
+      var delivery = _Delivery.ring;
+      if (snapshot.alertMode == AlertMode.silent) {
+        delivery = _Delivery.quiet;
+      } else if (nativeBridge.isAndroid) {
+        final native = await nativeBridge.getNativeAlarmState(snapshot.id);
+        // The task may have been snoozed, edited or finished while we waited.
+        final current = db.getTaskById(snapshot.id);
+        if (current == null ||
+            current.updatedAt != snapshot.updatedAt ||
+            current.alarmTriggered ||
+            !current.isActive) {
+          continue;
+        }
+        delivery = _androidDelivery(snapshot, native, DateTime.now());
+        if (delivery == _Delivery.wait) continue;
+        if (native.status == NativeAlarmStatus.pending) {
+          // Dart is taking over a lost native alarm; make sure it cannot ring later too.
+          await nativeBridge.cancelNativeAlarm(snapshot.id);
+        }
+      }
+
+      // Mark triggered first so it does not repeat every 2 seconds.
+      final marked = snapshot.copyWith(alarmTriggered: true, updatedAt: DateTime.now());
+      db.upsertTask(marked);
+      _reloadFromDb();
+
+      switch (delivery) {
+        case _Delivery.quiet:
+        case _Delivery.wait:
+          notifyListeners();
+        case _Delivery.missed:
+          await _showMissedNotice(marked);
+          notifyListeners();
+        case _Delivery.ring:
+          if (marked.alertMode == AlertMode.call) {
+            await triggerCallAlarmForTask(marked);
+            return;
+          }
           await nativeBridge.showStandardNotice(
-            title: '${task.source.label(zh: _settings.isZh)} · ${task.title}',
-            body: task.remark.isNotEmpty ? task.remark : task.originalMessage,
-            taskId: task.id,
+            title: '${marked.source.label(zh: _settings.isZh)} · ${marked.title}',
+            body: marked.remark.isNotEmpty ? marked.remark : marked.originalMessage,
+            taskId: marked.id,
           );
           if (_settings.enableVoiceReadout && Platform.isWindows) {
             await nativeBridge.speakText(
-              '${task.title}. ${task.remark}',
+              '${marked.title}. ${marked.remark}',
               languageCode: _settings.languageCode,
             );
           }
           notifyListeners();
-        }
       }
     }
+  }
+
+  /// Decides what Dart does with a due task on Android, from the native alarm state.
+  _Delivery _androidDelivery(
+    ReminderTask task,
+    NativeAlarmState native,
+    DateTime now,
+  ) {
+    final lateBy = now.difference(task.triggerTime!);
+    final ringOrMissed = lateBy > missedAfter ? _Delivery.missed : _Delivery.ring;
+    switch (native.status) {
+      case NativeAlarmStatus.fired:
+        // Native rang it, for this exact time: nothing more to do.
+        if (native.triggerAtMs == task.triggerTime!.millisecondsSinceEpoch) {
+          return _Delivery.quiet;
+        }
+        // It rang for an earlier time (task was snoozed or edited since).
+        return ringOrMissed;
+      case NativeAlarmStatus.pending:
+        final grace = native.exactAllowed ? nativeGraceExact : nativeGraceInexact;
+        // Still within its window: native will ring it.
+        if (lateBy < grace) return _Delivery.wait;
+        // Native alarm was lost (force-stop, battery killer): Dart takes over.
+        return ringOrMissed;
+      case NativeAlarmStatus.unknown:
+        return _Delivery.wait;
+      case NativeAlarmStatus.none:
+        return ringOrMissed;
+    }
+  }
+
+  Future<void> _showMissedNotice(ReminderTask task) async {
+    final zh = _settings.isZh;
+    final due = DateFormat('yyyy-MM-dd HH:mm').format(task.triggerTime!);
+    final detail = task.remark.isNotEmpty ? task.remark : task.originalMessage;
+    await nativeBridge.showStandardNotice(
+      title: zh ? '错过的提醒 · ${task.title}' : 'Missed reminder · ${task.title}',
+      body: zh ? '提醒时间 $due\n$detail' : 'Was due at $due\n$detail',
+      taskId: task.id,
+    );
   }
 
   /// Immediately rings the full-screen Call-Style Alarm for a task.
@@ -869,7 +1016,7 @@ class AppController extends ChangeNotifier {
   /// without stacking a second Flutter overlay underneath.
   /// On Windows / desktop / tests, renders the 100% opaque Flutter CallAlarmOverlay.
   Future<void> triggerCallAlarmForTask(ReminderTask task) async {
-    if (!Platform.isAndroid) {
+    if (!nativeBridge.isAndroid) {
       _activeCallTask = task;
       notifyListeners();
     } else {
