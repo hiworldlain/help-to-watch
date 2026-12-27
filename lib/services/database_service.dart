@@ -210,6 +210,16 @@ class DatabaseService {
     _database.execute('DELETE FROM captured_messages WHERE id = ?', [id]);
   }
 
+  /// Deletes captured messages received before [cutoff], except ones that a
+  /// reminder still points to. Returns how many were deleted.
+  int deleteMessagesOlderThan(DateTime cutoff) {
+    _database.execute(
+      'DELETE FROM captured_messages WHERE received_at < ? AND linked_task_id IS NULL',
+      [cutoff.millisecondsSinceEpoch],
+    );
+    return _database.updatedRows;
+  }
+
   int clearLowPriorityMessages({int maxScore = 39}) {
     _database.execute(
       'DELETE FROM captured_messages WHERE is_useful = 0 AND importance_score <= ? AND linked_task_id IS NULL',
