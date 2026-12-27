@@ -69,39 +69,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     setState(() {});
   }
 
-  Future<void> _triggerQuickUpdateCheck() async {
-    final c = widget.controller;
-    final zh = c.settings.isZh;
-    final s = S(zh);
-    final result = await c.checkForUpdates();
-    if (!mounted) return;
-    if (result.error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            zh ? '检查更新失败：${result.error}' : 'Update check failed: ${result.error}',
-          ),
-        ),
-      );
-    } else if (result.hasAnyUpdate) {
-      final tag = result.latestReleaseTag ?? result.shortMainSha;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${s.updateAvailableTitle}: $tag'),
-          action: SnackBarAction(
-            label: s.downloadUpdate,
-            onPressed: () => c.openUpdateDownload(),
-          ),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${s.upToDate} (v${result.currentVersion})'),
-        ),
-      );
-    }
-  }
+
 
   Widget _buildActiveScreen() {
     final c = widget.controller;
@@ -121,9 +89,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       return const SizedBox.shrink();
     }
 
-    final versionText = upd.hasReleaseUpdate
-        ? '${s.updateAvailableTitle}: ${upd.latestReleaseTag}'
-        : '${s.updateAvailableTitle} (main @ ${upd.shortMainSha})';
+    final prog = c.updateProgress;
+    final canInApp = upd.canInstallInApp;
+    final versionText = c.isUpdatingInApp
+        ? '${s.downloadingUpdate}${prog.fraction != null ? ' ${prog.percent}%' : ''}'
+        : '${s.updateAvailableTitle}: ${upd.latestReleaseTag}';
 
     return Container(
       width: double.infinity,
@@ -136,48 +106,81 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ),
         ),
       ),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        alignment: WrapAlignment.spaceBetween,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              const Icon(
-                Icons.system_update_rounded,
-                size: 18,
-                color: Color(0xFF818CF8),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  versionText,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.system_update_rounded,
+                    size: 18,
+                    color: Color(0xFF818CF8),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      versionText,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: c.isUpdatingInApp
+                        ? null
+                        : () => canInApp
+                              ? c.startInAppUpdate()
+                              : c.openUpdateDownload(),
+                    icon: c.isUpdatingInApp
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            canInApp
+                                ? Icons.system_update_alt_rounded
+                                : Icons.download_rounded,
+                            size: 16,
+                          ),
+                    label: Text(
+                      canInApp ? s.installInAppNow : s.downloadUpdate,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: s.close,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => c.dismissUpdateBanner(),
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+                ],
               ),
             ],
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FilledButton.tonalIcon(
-                onPressed: () => c.openUpdateDownload(),
-                icon: const Icon(Icons.download_rounded, size: 16),
-                label: Text(s.downloadUpdate),
+          if (c.isUpdatingInApp) ...[
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: prog.fraction,
+                minHeight: 4,
               ),
-              IconButton(
-                tooltip: s.close,
-                visualDensity: VisualDensity.compact,
-                onPressed: () => c.dismissUpdateBanner(),
-                icon: const Icon(Icons.close_rounded, size: 18),
-              ),
-            ],
-          ),
+            ),
+          ],
         ],
       ),
     );
@@ -234,25 +237,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
-                              tooltip: s.checkUpdateNow,
-                              onPressed: c.isCheckingUpdate
-                                  ? null
-                                  : _triggerQuickUpdateCheck,
-                              icon: Badge(
-                                isLabelVisible:
-                                    c.latestUpdate?.hasAnyUpdate ?? false,
-                                child: c.isCheckingUpdate
-                                    ? const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.system_update_rounded),
-                              ),
-                            ),
                             TextButton(
                               onPressed: () => c.updateSettings(
                                 c.settings.copyWith(
@@ -337,21 +321,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ],
               ),
               actions: [
-                IconButton(
-                  tooltip: s.checkUpdateNow,
-                  onPressed:
-                      c.isCheckingUpdate ? null : _triggerQuickUpdateCheck,
-                  icon: Badge(
-                    isLabelVisible: c.latestUpdate?.hasAnyUpdate ?? false,
-                    child: c.isCheckingUpdate
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.system_update_rounded, size: 20),
-                  ),
-                ),
                 TextButton(
                   onPressed: () => c.updateSettings(
                     c.settings.copyWith(languageCode: zh ? 'en' : 'zh'),

@@ -8,15 +8,15 @@ Monitor **WeChat, QQ, WhatsApp, Instagram, Facebook/Messenger, and Email (Gmail,
 
 ## Download Ready-to-Install Software
 
-Grab the latest builds directly from [**GitHub Releases (Latest)**](https://github.com/hiworldlain/help-to-watch/releases/latest):
+Grab the latest Stable or Beta Pre-release builds directly from [**GitHub Releases**](https://github.com/hiworldlain/help-to-watch/releases):
 
 | Platform | Download File | Notes |
 | :--- | :--- | :--- |
-| **Windows x64 (Installer)** | `HelpToWatch-v1.1.0-windows-x64-setup.exe` | Standard Windows installer with Start Menu & Desktop shortcut |
-| **Windows x64 (Portable)** | `HelpToWatch-v1.1.0-windows-x64-portable.zip` | Extract anywhere and run `help_to_watch.exe` |
-| **Android (8.0+)** | `HelpToWatch-v1.1.0-android.apk` | Signed APK — enable "Install unknown apps" to install |
+| **Windows x64 (Installer)** | `HelpToWatch-v1.3.0-windows-x64-setup.exe` | Standard Windows installer with Start Menu & Desktop shortcut |
+| **Windows x64 (Portable)** | `HelpToWatch-v1.3.0-windows-x64-portable.zip` | Extract anywhere and run `help_to_watch.exe` |
+| **Android (8.0+)** | `HelpToWatch-v1.3.0-android.apk` | Unified signed APK — supports seamless in-place upgrades |
 
-> **Built-in GitHub Update Checker:** Both Windows and Android versions automatically check GitHub Releases and the `main` branch for newer versions and provide a 1-tap **Download Update** button inside the app.
+> **Releases & in-app update:** A release is published only when a version tag is pushed (`v1.4.0` for Stable, `v1.4.0-beta.1` for a Beta pre-release). Each release carries the `.apk`, the Windows `-setup.exe` and `SHA256SUMS.txt`. In **Settings**, pick **Stable** or **Beta** and tap **Update In-App (`应用内立即更新`)**: the app downloads the file, checks it against `SHA256SUMS.txt`, and installs it. A file without a matching checksum is never installed.
 
 ---
 

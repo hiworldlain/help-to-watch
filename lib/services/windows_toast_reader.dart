@@ -31,6 +31,33 @@ class WindowsToastReader {
   int _lastRecordId = 0;
   bool _initialized = false;
 
+  /// Notifications older than this are not read in when catching up after the
+  /// app was closed.
+  static const Duration catchUpWindow = Duration(hours: 12);
+
+  /// The last notification read, so the next launch can pick up what arrived
+  /// while the app was closed. Save it and pass it back to [resumeFrom].
+  int get lastRecordId => _lastRecordId;
+
+  DateTime? _catchUpSince;
+
+  /// Continue after notification [recordId] (saved from a previous run)
+  /// instead of skipping everything already in the Windows database.
+  void resumeFrom(int recordId) {
+    if (recordId <= 0 || _initialized) return;
+    _lastRecordId = recordId;
+    _initialized = true;
+    _catchUpSince = DateTime.now().subtract(catchUpWindow);
+  }
+
+  /// App IDs that belong to Help to Watch itself.
+  static bool isOwnAppId(String appId) {
+    final lower = appId.toLowerCase();
+    return lower.contains('help_to_watch') ||
+        lower.contains('helptowatch') ||
+        lower.contains('help to watch');
+  }
+
   /// Returns the expected path to the user's Windows Notification Center SQLite database.
   static String? get defaultDbPath {
     if (!Platform.isWindows) return null;
@@ -55,6 +82,7 @@ class WindowsToastReader {
   /// Polls new Windows Toast notifications arrived since the last check.
   Future<List<WindowsToastItem>> pollNewNotifications({
     Set<MessageSource>? enabledSources,
+    bool Function(String title)? isOwnNotice,
   }) async {
     final srcPath = defaultDbPath;
     if (srcPath == null) return const [];
@@ -98,6 +126,7 @@ class WindowsToastReader {
       if (currentMaxId < _lastRecordId) {
         _lastRecordId = 0;
       }
+      if (_lastRecordId >= currentMaxId) _catchUpSince = null;
 
       final rows = db.select(
         '''
@@ -117,6 +146,7 @@ class WindowsToastReader {
         if (id > _lastRecordId) _lastRecordId = id;
 
         final appId = (row['PrimaryId'] as String?) ?? '';
+        if (isOwnAppId(appId)) continue;
         final rawPayload = row['Payload'];
         String xml = '';
         if (rawPayload is List<int>) {
@@ -137,12 +167,16 @@ class WindowsToastReader {
         if (enabledSources != null && !enabledSources.contains(source)) continue;
 
         final sender = parsedTexts.first;
+        // Skip the app's own reminder pop-ups (e.g. "WeChat · Meeting").
+        if (isOwnNotice != null && isOwnNotice(sender)) continue;
         final body = parsedTexts.length > 1
             ? parsedTexts.sublist(1).join('\n')
             : parsedTexts.first;
 
         final arrivalTicks = (row['ArrivalTime'] as num?)?.toInt();
         final arrivalTime = _windowsFileTimeToDateTime(arrivalTicks) ?? DateTime.now();
+        final since = _catchUpSince;
+        if (since != null && arrivalTime.isBefore(since)) continue;
 
         items.add(
           WindowsToastItem(
