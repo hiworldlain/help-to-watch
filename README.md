@@ -79,3 +79,5 @@ flutter build apk --release
 # Build Windows x64 (on Windows)
 flutter build windows --release
 ```
+
+Release APKs are signed with a persistent keystore stored in GitHub secrets. See [docs/ANDROID_SIGNING.md](docs/ANDROID_SIGNING.md) for the one-time setup.
