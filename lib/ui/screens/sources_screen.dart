@@ -7,6 +7,7 @@ import '../../l10n/app_strings.dart';
 import '../../models/email_account.dart';
 import '../../models/message_source.dart';
 import '../../services/app_controller.dart';
+import '../../services/lan_sync_service.dart';
 import '../widgets/source_badge.dart';
 
 /// Platform-tailored Sources & Sync screen:
@@ -35,6 +36,15 @@ class _SourcesScreenState extends State<SourcesScreen> {
     _lanHostCtrl = TextEditingController(text: st.lanSyncTargetHost);
     _lanPortCtrl = TextEditingController(text: '${st.lanSyncPort}');
     _lanTokenCtrl = TextEditingController(text: st.lanSyncToken);
+  }
+
+  /// Shows an error and returns false if the typed PIN is empty or too weak.
+  bool _checkPin(BuildContext context, S s) {
+    if (LanSyncService.isUsablePin(_lanTokenCtrl.text)) return true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(s.lanPinTooWeak)),
+    );
+    return false;
   }
 
   @override
@@ -629,20 +639,25 @@ class _SourcesScreenState extends State<SourcesScreen> {
                           : s.disabled,
                     ),
                     value: st.lanSyncServerEnabled,
-                    onChanged: (v) => c.updateSettings(
+                    onChanged: (v) {
+                      if (v && !_checkPin(context, s)) return;
+                      c.updateSettings(
                       st.copyWith(
                         lanSyncServerEnabled: v,
                         lanSyncPort:
                             int.tryParse(_lanPortCtrl.text.trim()) ?? 58721,
                         lanSyncToken: _lanTokenCtrl.text.trim(),
                       ),
-                    ),
+                    );
+                    },
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(s.lanPushToggle),
                     value: st.lanSyncPushEnabled,
-                    onChanged: (v) => c.updateSettings(
+                    onChanged: (v) {
+                      if (v && !_checkPin(context, s)) return;
+                      c.updateSettings(
                       st.copyWith(
                         lanSyncPushEnabled: v,
                         lanSyncTargetHost: _lanHostCtrl.text.trim(),
@@ -650,7 +665,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
                             int.tryParse(_lanPortCtrl.text.trim()) ?? 58721,
                         lanSyncToken: _lanTokenCtrl.text.trim(),
                       ),
-                    ),
+                    );
+                    },
                   ),
                   const SizedBox(height: 8),
                   LayoutBuilder(
@@ -726,6 +742,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                     children: [
                       FilledButton.tonal(
                         onPressed: () async {
+                          if (!_checkPin(context, s)) return;
                           await c.updateSettings(
                             st.copyWith(
                               lanSyncTargetHost: _lanHostCtrl.text.trim(),
@@ -747,12 +764,10 @@ class _SourcesScreenState extends State<SourcesScreen> {
                       ),
                       OutlinedButton.icon(
                         onPressed: () {
-                          final strongPin = const Uuid()
-                              .v4()
-                              .replaceAll('-', '')
-                              .substring(0, 12)
-                              .toUpperCase();
-                          setState(() => _lanTokenCtrl.text = strongPin);
+                          setState(
+                            () => _lanTokenCtrl.text =
+                                LanSyncService.generatePairingPin(),
+                          );
                         },
                         icon: const Icon(Icons.key_rounded, size: 16),
                         label: Text(s.regeneratePin),
