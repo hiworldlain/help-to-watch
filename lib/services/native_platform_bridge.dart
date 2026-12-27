@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/services.dart';
 
+import 'speech_service.dart';
+
 /// Platform permission & capability status returned by Android or Windows native bridges.
 class PlatformPermissionStatus {
   final bool notificationListenerEnabled;
@@ -89,6 +91,23 @@ class NativePlatformBridge {
     }
   }
 
+  Future<TtsDiagnostics> getTtsDiagnostics() async {
+    if (!isAndroid && !isWindows) return const TtsDiagnostics();
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getTtsDiagnostics');
+      return TtsDiagnostics.fromMap(res);
+    } catch (_) {
+      return const TtsDiagnostics();
+    }
+  }
+
+  Future<void> openTtsSettings() async {
+    if (!isAndroid && !isWindows) return;
+    try {
+      await _channel.invokeMethod('openTtsSettings');
+    } catch (_) {}
+  }
+
   /// Fetches any buffered Android notifications captured while the Flutter UI was closed,
   /// plus any pending shared text or alarm action.
   Future<List<Map<String, dynamic>>> drainPendingEvents() async {
@@ -149,10 +168,13 @@ class NativePlatformBridge {
     required String remark,
     String originalMessage = '',
     String eventTimeText = '',
+    String spokenText = '',
+    String spokenLang = 'en',
     required String sourceLabel,
     required String sender,
     required int triggerAtMs,
     required bool isCallStyle,
+    bool playRingtone = true,
     required bool speakAloud,
     required bool vibrate,
     required String languageCode,
@@ -165,10 +187,13 @@ class NativePlatformBridge {
         'remark': remark,
         'originalMessage': originalMessage,
         'eventTimeText': eventTimeText,
+        'spokenText': spokenText,
+        'spokenLang': spokenLang,
         'sourceLabel': sourceLabel,
         'sender': sender,
         'triggerAtMs': triggerAtMs,
         'isCallStyle': isCallStyle,
+        'playRingtone': playRingtone,
         'speakAloud': speakAloud,
         'vibrate': vibrate,
         'languageCode': languageCode,
@@ -190,8 +215,12 @@ class NativePlatformBridge {
     required String remark,
     String originalMessage = '',
     String eventTimeText = '',
+    String spokenText = '',
+    String spokenLang = 'en',
+    String? neuralAudioPath,
     required String sourceLabel,
     required String sender,
+    bool playRingtone = true,
     required bool speakAloud,
     required bool vibrate,
     required String languageCode,
@@ -205,8 +234,12 @@ class NativePlatformBridge {
           'remark': remark,
           'originalMessage': originalMessage,
           'eventTimeText': eventTimeText,
+          'spokenText': spokenText,
+          'spokenLang': spokenLang,
+          'neuralAudioPath': neuralAudioPath ?? '',
           'sourceLabel': sourceLabel,
           'sender': sender,
+          'playRingtone': playRingtone,
           'speakAloud': speakAloud,
           'vibrate': vibrate,
           'languageCode': languageCode,
@@ -218,7 +251,10 @@ class NativePlatformBridge {
               ? remark
               : (originalMessage.isNotEmpty ? originalMessage : title),
           'wavPath': windowsWavPath ?? '',
-          'speakText': speakAloud ? _buildSpokenText(title, remark, sender, languageCode) : '',
+          'playRingtone': playRingtone,
+          'speakText': speakAloud ? spokenText : '',
+          'speakLang': spokenLang,
+          'neuralAudioPath': speakAloud ? (neuralAudioPath ?? '') : '',
           'languageCode': languageCode,
         });
       }
@@ -251,14 +287,21 @@ class NativePlatformBridge {
     } catch (_) {}
   }
 
-  /// Speaks text aloud using native Windows SAPI TTS or Android TextToSpeech.
-  Future<void> speakText(String text, {String languageCode = 'en'}) async {
-    if (text.trim().isEmpty) return;
+  /// Speaks text aloud using optional pre-synthesized Neural TTS WAV file or native OS TTS.
+  Future<void> speakText(
+    String text, {
+    String languageCode = 'en',
+    String? audioFilePath,
+  }) async {
+    if (text.trim().isEmpty && (audioFilePath == null || audioFilePath.isEmpty)) {
+      return;
+    }
     try {
       if (isWindows || isAndroid) {
         await _channel.invokeMethod('speakText', {
           'text': text,
           'languageCode': languageCode,
+          'audioFilePath': audioFilePath ?? '',
         });
       }
     } catch (_) {}
@@ -323,21 +366,5 @@ class NativePlatformBridge {
     try {
       await _channel.invokeMethod('requestRebindNotificationListener');
     } catch (_) {}
-  }
-
-  static String _buildSpokenText(
-    String title,
-    String remark,
-    String sender,
-    String languageCode,
-  ) {
-    if (languageCode == 'zh') {
-      final who = sender.isNotEmpty ? '来自 $sender，' : '';
-      final note = remark.isNotEmpty ? '备注：$remark' : '';
-      return '重要日程提醒，$who$title。$note';
-    }
-    final who = sender.isNotEmpty ? 'from $sender, ' : '';
-    final note = remark.isNotEmpty ? 'Remark: $remark' : '';
-    return 'Important reminder $who$title. $note';
   }
 }
