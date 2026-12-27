@@ -29,7 +29,9 @@ class _RemarksScreenState extends State<RemarksScreen> {
     final q = _search.trim().toLowerCase();
 
     final items = c.tasks.where((t) {
-      if (_categoryFilter != null && t.category != _categoryFilter) return false;
+      if (_categoryFilter != null && t.category != _categoryFilter) {
+        return false;
+      }
       if (q.isNotEmpty) {
         return t.title.toLowerCase().contains(q) ||
             t.remark.toLowerCase().contains(q) ||
@@ -42,17 +44,23 @@ class _RemarksScreenState extends State<RemarksScreen> {
 
     return Scaffold(
       body: ListView(
-        padding: EdgeInsets.fromLTRB(isNarrow ? 14 : 20, 14, isNarrow ? 14 : 20, 96),
+        padding: EdgeInsets.fromLTRB(
+          isNarrow ? 14 : 20,
+          14,
+          isNarrow ? 14 : 20,
+          96,
+        ),
         children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 s.remarksTitle,
-                style: (isNarrow
-                        ? Theme.of(context).textTheme.titleLarge
-                        : Theme.of(context).textTheme.headlineSmall)
-                    ?.copyWith(fontWeight: FontWeight.w800),
+                style:
+                    (isNarrow
+                            ? Theme.of(context).textTheme.titleLarge
+                            : Theme.of(context).textTheme.headlineSmall)
+                        ?.copyWith(fontWeight: FontWeight.w800),
               ),
               Text(
                 s.remarksSubtitle,
@@ -112,7 +120,8 @@ class _RemarksScreenState extends State<RemarksScreen> {
             )
           else
             ...items.map((task) {
-              final updated = DateFormat('yyyy-MM-dd HH:mm').format(task.updatedAt);
+              final updated = DateFormat('yyyy-MM-dd HH:mm')
+                  .format(task.updatedAt);
               return Card(
                 margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(
@@ -135,7 +144,9 @@ class _RemarksScreenState extends State<RemarksScreen> {
                       Text(
                         task.remark.isNotEmpty
                             ? task.remark
-                            : (zh ? '（点击编辑添加备注）' : '(Tap edit to add your remark)'),
+                            : (zh
+                                  ? '（点击编辑添加备注）'
+                                  : '(Tap edit to add your remark)'),
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                       const SizedBox(height: 8),

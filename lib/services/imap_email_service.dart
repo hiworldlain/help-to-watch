@@ -42,10 +42,7 @@ class ImapEmailService {
         zh ? 'IMAP 连接与登录验证成功！' : 'IMAP connected & authenticated successfully!',
       );
     } catch (e) {
-      return (
-        false,
-        zh ? '连接失败：$e' : 'Connection failed: $e',
-      );
+      return (false, zh ? '连接失败：$e' : 'Connection failed: $e');
     } finally {
       await client?.close();
     }
@@ -209,14 +206,19 @@ class ImapEmailService {
     return bytes;
   }
 
-  /// Decodes MIME Quoted-Printable text into UTF-8 String.
-  static String decodeQuotedPrintable(String input) {
-    return utf8.decode(quotedPrintableBytes(input), allowMalformed: true);
-  }
-
   static const _months = {
-    'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
-    'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+    'jan': 1,
+    'feb': 2,
+    'mar': 3,
+    'apr': 4,
+    'may': 5,
+    'jun': 6,
+    'jul': 7,
+    'aug': 8,
+    'sep': 9,
+    'oct': 10,
+    'nov': 11,
+    'dec': 12,
   };
 
   /// Parses an RFC 2822 `Date:` header such as
@@ -245,7 +247,16 @@ class ImapEmailService {
       );
       utc = sign > 0 ? utc.subtract(offset) : utc.add(offset);
     } else {
-      const named = {'EST': -5, 'EDT': -4, 'CST': -6, 'CDT': -5, 'MST': -7, 'MDT': -6, 'PST': -8, 'PDT': -7};
+      const named = {
+        'EST': -5,
+        'EDT': -4,
+        'CST': -6,
+        'CDT': -5,
+        'MST': -7,
+        'MDT': -6,
+        'PST': -8,
+        'PDT': -7,
+      };
       final h = named[zone];
       if (h != null) utc = utc.subtract(Duration(hours: h));
     }
@@ -295,15 +306,19 @@ class ImapEmailService {
         !topHeaders.toLowerCase().contains('multipart/')) {
       partHeader = topHeaders.toLowerCase();
     }
-    final charset =
-        RegExp(r'charset\s*=\s*"?([^";\s]+)').firstMatch(partHeader)?.group(1);
+    final charset = RegExp(r'charset\s*=\s*"?([^";\s]+)')
+        .firstMatch(partHeader)
+        ?.group(1);
     final transfer = RegExp(r'content-transfer-encoding:\s*([\w-]+)')
         .firstMatch(partHeader)
         ?.group(1);
 
     if (transfer == 'base64') {
       try {
-        candidate = decodeCharset(base64.decode(_padBase64(candidate)), charset);
+        candidate = decodeCharset(
+          base64.decode(_padBase64(candidate)),
+          charset,
+        );
       } catch (_) {
         candidate = decodeCharset(rawBytes(candidate), charset);
       }
@@ -321,10 +336,19 @@ class ImapEmailService {
         candidate.contains('<p>') ||
         candidate.contains('<br')) {
       candidate = candidate
-          .replaceAll(RegExp(r'<style[\s\S]*?</style>', caseSensitive: false), ' ')
-          .replaceAll(RegExp(r'<script[\s\S]*?</script>', caseSensitive: false), ' ')
+          .replaceAll(
+            RegExp(r'<style[\s\S]*?</style>', caseSensitive: false),
+            ' ',
+          )
+          .replaceAll(
+            RegExp(r'<script[\s\S]*?</script>', caseSensitive: false),
+            ' ',
+          )
           .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
-          .replaceAll(RegExp(r'</p>|</div>|</tr>|</li>', caseSensitive: false), '\n')
+          .replaceAll(
+            RegExp(r'</p>|</div>|</tr>|</li>', caseSensitive: false),
+            '\n',
+          )
           .replaceAll(RegExp(r'<[^>]+>'), ' ')
           .replaceAll('&nbsp;', ' ')
           .replaceAll('&amp;', '&')
@@ -348,7 +372,8 @@ class ImapEmailService {
 /// Minimal RFC 3501 IMAP4rev1 client over TLS SecureSocket.
 class _ImapClient {
   final SecureSocket _socket;
-  final StreamController<String> _lineController = StreamController<String>.broadcast();
+  final StreamController<String> _lineController =
+      StreamController<String>.broadcast();
   final List<String> _bufferedLines = [];
   Completer<void>? _lineAvailable;
   int _tagSeq = 1;
@@ -429,7 +454,8 @@ class _ImapClient {
     }
   }
 
-  String _quote(String s) => '"${s.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"';
+  String _quote(String s) =>
+      '"${s.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"';
 
   Future<void> login(String email, String password) async {
     await _sendCommand('LOGIN ${_quote(email)} ${_quote(password)}');
@@ -464,8 +490,12 @@ class _ImapClient {
     );
 
     final headers = _parseHeaders(headerLines);
-    final from = ImapEmailService.decodeMimeHeader(headers['from'] ?? 'Unknown Sender');
-    final subject = ImapEmailService.decodeMimeHeader(headers['subject'] ?? '(No Subject)');
+    final from = ImapEmailService.decodeMimeHeader(
+      headers['from'] ?? 'Unknown Sender',
+    );
+    final subject = ImapEmailService.decodeMimeHeader(
+      headers['subject'] ?? '(No Subject)',
+    );
     final rawBody = _stripImapFetchWrapper(bodyLines);
     final topHeaders = [
       if (headers['content-type'] != null)
@@ -481,7 +511,8 @@ class _ImapClient {
     // Use the time the email was sent, so "tomorrow" in it means the right day.
     final now = DateTime.now();
     final sent = ImapEmailService.parseEmailDate(headers['date']);
-    final date = (sent == null || sent.isAfter(now.add(const Duration(hours: 1))))
+    final date =
+        (sent == null || sent.isAfter(now.add(const Duration(hours: 1))))
         ? now
         : sent;
 
@@ -499,7 +530,8 @@ class _ImapClient {
     String? currentKey;
     for (final line in lines) {
       if (line.startsWith('* ') || line == ')') continue;
-      if ((line.startsWith(' ') || line.startsWith('\t')) && currentKey != null) {
+      if ((line.startsWith(' ') || line.startsWith('\t')) &&
+          currentKey != null) {
         result[currentKey] = '${result[currentKey]} ${line.trim()}';
       } else {
         final colon = line.indexOf(':');

@@ -77,19 +77,23 @@ class LocalNlpParser {
     DateTime? referenceTime,
   }) {
     final now = referenceTime ?? DateTime.now();
-    final combined = subject.trim().isEmpty ? body.trim() : '$subject\n$body'.trim();
+    final combined = subject.trim().isEmpty
+        ? body.trim()
+        : '$subject\n$body'.trim();
     final lowerAll = '${sender.toLowerCase()} ${combined.toLowerCase()}';
     final reasons = <String>[];
 
     // 1. Check VIP contact match first (VIPs bypass spam filtering!)
     final isVip = settings.vipContacts.any(
-      (vip) => vip.trim().isNotEmpty &&
+      (vip) =>
+          vip.trim().isNotEmpty &&
           sender.toLowerCase().contains(vip.trim().toLowerCase()),
     );
 
     // 2. Check custom mute keywords
     final isCustomMuted = settings.muteKeywords.any(
-      (kw) => kw.trim().isNotEmpty && lowerAll.contains(kw.trim().toLowerCase()),
+      (kw) =>
+          kw.trim().isNotEmpty && lowerAll.contains(kw.trim().toLowerCase()),
     );
 
     if (!isVip && isCustomMuted) {
@@ -125,7 +129,9 @@ class LocalNlpParser {
         category: TaskCategory.general,
         suggestedTitle: _buildTitle(sender, subject, body, settings.isZh),
         suggestedRemark: '',
-        reason: settings.isZh ? '营销/社交互动噪音' : 'Promotional or low-value social noise',
+        reason: settings.isZh
+            ? '营销/社交互动噪音'
+            : 'Promotional or low-value social noise',
       );
     }
 
@@ -180,7 +186,9 @@ class LocalNlpParser {
     }
 
     // Emails with actionable subjects get a small boost over casual chat pings
-    if (source == MessageSource.email && subject.trim().isNotEmpty && score >= 35) {
+    if (source == MessageSource.email &&
+        subject.trim().isNotEmpty &&
+        score >= 35) {
       score += 5;
     }
 
@@ -263,23 +271,30 @@ class LocalNlpParser {
     int year = dateMatch?.year ?? now.year;
     int month = dateMatch?.month ?? now.month;
     int day = dateMatch?.day ?? now.day;
-    int hour = timeMatch?.hour ?? 9; // Default to 9:00 AM if only a date is specified
+    int hour =
+        timeMatch?.hour ?? 9; // Default to 9:00 AM if only a date is specified
     int minute = timeMatch?.minute ?? 0;
 
     // Handle "tonight / 今晚" without explicit hour -> 20:00
     if (timeMatch == null &&
-        RegExp(r'(tonight|今晚|今天晚上|明晚|明天晚上)', caseSensitive: false)
-            .hasMatch(normalized)) {
+        RegExp(
+          r'(tonight|今晚|今天晚上|明晚|明天晚上)',
+          caseSensitive: false,
+        ).hasMatch(normalized)) {
       hour = 20;
       minute = 0;
     } else if (timeMatch == null &&
-        RegExp(r'(明早|今早|明天早上|tomorrow morning)', caseSensitive: false)
-            .hasMatch(normalized)) {
+        RegExp(
+          r'(明早|今早|明天早上|tomorrow morning)',
+          caseSensitive: false,
+        ).hasMatch(normalized)) {
       hour = 8;
       minute = 30;
     } else if (timeMatch == null &&
-        RegExp(r'(下午|this afternoon|tomorrow afternoon)', caseSensitive: false)
-            .hasMatch(normalized)) {
+        RegExp(
+          r'(下午|this afternoon|tomorrow afternoon)',
+          caseSensitive: false,
+        ).hasMatch(normalized)) {
       hour = 14;
       minute = 0;
     }
@@ -337,9 +352,8 @@ class LocalNlpParser {
 
   DateTime? _parseDatePart(String text, DateTime now) {
     // 1) ISO / numeric full date: 2026-12-15 or 2026/12/15 or 2026年12月15日
-    final ymd = RegExp(
-      r'(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})[日号]?',
-    ).firstMatch(text);
+    final ymd = RegExp(r'(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})[日号]?')
+        .firstMatch(text);
     if (ymd != null) {
       final y = int.parse(ymd.group(1)!);
       final m = int.parse(ymd.group(2)!);
@@ -363,18 +377,30 @@ class LocalNlpParser {
 
     // 3) English Month Name + Day: Dec 15 / December 15th / 15 Dec
     const months = {
-      'jan': 1, 'january': 1,
-      'feb': 2, 'february': 2,
-      'mar': 3, 'march': 3,
-      'apr': 4, 'april': 4,
+      'jan': 1,
+      'january': 1,
+      'feb': 2,
+      'february': 2,
+      'mar': 3,
+      'march': 3,
+      'apr': 4,
+      'april': 4,
       'may': 5,
-      'jun': 6, 'june': 6,
-      'jul': 7, 'july': 7,
-      'aug': 8, 'august': 8,
-      'sep': 9, 'sept': 9, 'september': 9,
-      'oct': 10, 'october': 10,
-      'nov': 11, 'november': 11,
-      'dec': 12, 'december': 12,
+      'jun': 6,
+      'june': 6,
+      'jul': 7,
+      'july': 7,
+      'aug': 8,
+      'august': 8,
+      'sep': 9,
+      'sept': 9,
+      'september': 9,
+      'oct': 10,
+      'october': 10,
+      'nov': 11,
+      'november': 11,
+      'dec': 12,
+      'december': 12,
     };
     final enMd = RegExp(
       r'\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b',
@@ -411,15 +437,22 @@ class LocalNlpParser {
     if (RegExp(r'(大后天)').hasMatch(text)) {
       return today.add(const Duration(days: 3));
     }
-    if (RegExp(r'(后天|day after tomorrow)', caseSensitive: false).hasMatch(text)) {
+    if (RegExp(
+      r'(后天|day after tomorrow)',
+      caseSensitive: false,
+    ).hasMatch(text)) {
       return today.add(const Duration(days: 2));
     }
-    if (RegExp(r'(明天|明早|明晚|明日|\btomorrow\b|\btmr\b)', caseSensitive: false)
-        .hasMatch(text)) {
+    if (RegExp(
+      r'(明天|明早|明晚|明日|\btomorrow\b|\btmr\b)',
+      caseSensitive: false,
+    ).hasMatch(text)) {
       return today.add(const Duration(days: 1));
     }
-    if (RegExp(r'(今天|今早|今晚|今日|\btoday\b|\btonight\b)', caseSensitive: false)
-        .hasMatch(text)) {
+    if (RegExp(
+      r'(今天|今早|今晚|今日|\btoday\b|\btonight\b)',
+      caseSensitive: false,
+    ).hasMatch(text)) {
       return today;
     }
 
@@ -430,7 +463,11 @@ class LocalNlpParser {
       final dayChar = zhWd.group(2)!;
       final targetWeekday = _zhWeekdayToInt(dayChar);
       if (targetWeekday != null) {
-        return _resolveWeekday(today, targetWeekday, forceNextWeek: prefix == '下');
+        return _resolveWeekday(
+          today,
+          targetWeekday,
+          forceNextWeek: prefix == '下',
+        );
       }
     }
 
@@ -472,7 +509,10 @@ class LocalNlpParser {
           minute = _parseNumberOrChinese(minRaw) ?? 0;
         }
 
-        if ((period == '下午' || period == '傍晚' || period == '晚上' || period == '晚') &&
+        if ((period == '下午' ||
+                period == '傍晚' ||
+                period == '晚上' ||
+                period == '晚') &&
             hour >= 1 &&
             hour <= 11) {
           hour += 12;
@@ -510,7 +550,9 @@ class LocalNlpParser {
       var hour = int.parse(clock24.group(1)!);
       final minute = int.parse(clock24.group(2)!);
       final full = clock24.group(0) ?? '';
-      if ((full.contains('下午') || full.contains('晚上')) && hour >= 1 && hour <= 11) {
+      if ((full.contains('下午') || full.contains('晚上')) &&
+          hour >= 1 &&
+          hour <= 11) {
         hour += 12;
       }
       return _TimeOfDayValue(hour, minute);
@@ -523,7 +565,8 @@ class LocalNlpParser {
     ).firstMatch(text);
     if (enAt != null) {
       var hour = int.parse(enAt.group(1)!);
-      if (hour >= 1 && hour <= 6) hour += 12; // "at 3" usually means 3 PM in business context
+      // "at 3" usually means 3 PM in a business context.
+      if (hour >= 1 && hour <= 6) hour += 12;
       return _TimeOfDayValue(hour, 0);
     }
 
@@ -546,7 +589,16 @@ class LocalNlpParser {
   }
 
   int? _zhWeekdayToInt(String c) {
-    const map = {'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 7, '天': 7};
+    const map = {
+      '一': 1,
+      '二': 2,
+      '三': 3,
+      '四': 4,
+      '五': 5,
+      '六': 6,
+      '日': 7,
+      '天': 7,
+    };
     return map[c];
   }
 
@@ -565,8 +617,17 @@ class LocalNlpParser {
     final direct = int.tryParse(input);
     if (direct != null) return direct;
     const digits = {
-      '零': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4,
-      '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
+      '零': 0,
+      '一': 1,
+      '二': 2,
+      '两': 2,
+      '三': 3,
+      '四': 4,
+      '五': 5,
+      '六': 6,
+      '七': 7,
+      '八': 8,
+      '九': 9,
     };
     if (input == '十') return 10;
     if (input.length == 1) return digits[input];

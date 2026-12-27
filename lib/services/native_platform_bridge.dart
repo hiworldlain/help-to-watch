@@ -1,27 +1,20 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/services.dart';
 
 import 'speech_service.dart';
 
-enum NativeInstallStatus {
-  launched,
-  permissionRequired,
-  unsupported,
-  error,
-}
+enum NativeInstallStatus { launched, permissionRequired, unsupported, error }
 
 class NativeInstallResult {
   final NativeInstallStatus status;
   final String? message;
 
-  const NativeInstallResult({
-    required this.status,
-    this.message,
-  });
+  const NativeInstallResult({required this.status, this.message});
 }
 
-/// Platform permission & capability status returned by Android or Windows native bridges.
+/// Permissions and capabilities reported by the Android or Windows host.
 class PlatformPermissionStatus {
   final bool notificationListenerEnabled;
   final bool postNotificationsGranted;
@@ -50,25 +43,78 @@ class PlatformPermissionStatus {
 
   factory PlatformPermissionStatus.fromMap(Map<dynamic, dynamic>? map) {
     if (map == null) return const PlatformPermissionStatus();
+    bool on(String k) => map[k] == true;
+    bool notOff(String k) => map[k] != false;
     return PlatformPermissionStatus(
-      notificationListenerEnabled: map['notificationListenerEnabled'] == true,
-      postNotificationsGranted: map['postNotificationsGranted'] != false,
-      exactAlarmGranted: map['exactAlarmGranted'] != false,
-      fullScreenIntentGranted: map['fullScreenIntentGranted'] != false,
-      batteryOptimizationIgnored: map['batteryOptimizationIgnored'] == true,
-      canInstallPackages: map['canInstallPackages'] != false,
-      windowsBridgeReady: map['windowsBridgeReady'] == true,
-      hotkeyRegistered: map['hotkeyRegistered'] == true,
-      startWithWindowsEnabled: map['startWithWindowsEnabled'] == true,
+      notificationListenerEnabled: on('notificationListenerEnabled'),
+      postNotificationsGranted: notOff('postNotificationsGranted'),
+      exactAlarmGranted: notOff('exactAlarmGranted'),
+      fullScreenIntentGranted: notOff('fullScreenIntentGranted'),
+      batteryOptimizationIgnored: on('batteryOptimizationIgnored'),
+      canInstallPackages: notOff('canInstallPackages'),
+      windowsBridgeReady: on('windowsBridgeReady'),
+      hotkeyRegistered: on('hotkeyRegistered'),
+      startWithWindowsEnabled: on('startWithWindowsEnabled'),
     );
   }
 }
 
-/// Unified MethodChannel & EventChannel bridge to our native Kotlin engine (Android)
-/// and native Win32 C++ engine (Windows x64).
+/// Everything the native side needs to ring or schedule a call-style alarm.
+class CallAlarmDetails {
+  final String taskId;
+  final String title;
+  final String remark;
+  final String originalMessage;
+  final String eventTimeText;
+  final String spokenText;
+  final String spokenLang;
+  final String sourceLabel;
+  final String sender;
+  final bool playRingtone;
+  final bool speakAloud;
+  final bool vibrate;
+  final String languageCode;
+
+  const CallAlarmDetails({
+    required this.taskId,
+    required this.title,
+    required this.remark,
+    this.originalMessage = '',
+    this.eventTimeText = '',
+    this.spokenText = '',
+    this.spokenLang = 'en',
+    required this.sourceLabel,
+    required this.sender,
+    this.playRingtone = true,
+    required this.speakAloud,
+    required this.vibrate,
+    required this.languageCode,
+  });
+
+  Map<String, Object> toMap() => {
+    'taskId': taskId,
+    'title': title,
+    'remark': remark,
+    'originalMessage': originalMessage,
+    'eventTimeText': eventTimeText,
+    'spokenText': spokenText,
+    'spokenLang': spokenLang,
+    'sourceLabel': sourceLabel,
+    'sender': sender,
+    'playRingtone': playRingtone,
+    'speakAloud': speakAloud,
+    'vibrate': vibrate,
+    'languageCode': languageCode,
+  };
+}
+
+/// The method and event channels to the Kotlin (Android) and Win32 C++
+/// (Windows x64) hosts. Every call is a silent no-op on other platforms.
 class NativePlatformBridge {
-  static const MethodChannel _channel = MethodChannel('com.hiworldlain.help_to_watch/native');
-  static const EventChannel _eventChannel = EventChannel('com.hiworldlain.help_to_watch/events');
+  static const _channel = MethodChannel('com.hiworldlain.help_to_watch/native');
+  static const _eventChannel = EventChannel(
+    'com.hiworldlain.help_to_watch/events',
+  );
 
   StreamSubscription<dynamic>? _eventSub;
 
@@ -77,23 +123,42 @@ class NativePlatformBridge {
   bool get isAndroid => Platform.isAndroid;
   bool get isWindows => Platform.isWindows;
 
-  /// Starts listening to real-time events from Android NotificationListenerService
-  /// / CallAlarmActivity actions or Windows Global Hotkey / Tray commands.
+  /// Invokes [method] when running on a supported platform, swallowing
+  /// errors (a missing or failing native handler must never crash the app).
+  Future<T?> _invoke<T>(
+    String method, [
+    Object? args,
+    bool supported = true,
+  ]) async {
+    if (!supported || !(isAndroid || isWindows)) return null;
+    try {
+      return await _channel.invokeMethod<T>(method, args);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<T?> _android<T>(String method, [Object? args]) =>
+      _invoke<T>(method, args, isAndroid);
+
+  static List<Map<K, V>> _maps<K, V>(
+    List<dynamic>? list,
+    Map<K, V> Function(Map<dynamic, dynamic>) convert,
+  ) => (list ?? const [])
+      .whereType<Map<dynamic, dynamic>>()
+      .map(convert)
+      .toList();
+
+  /// Listens for notifications, alarm actions, hotkeys and tray commands.
   void startListening() {
     if (!isAndroid && !isWindows) return;
     _eventSub?.cancel();
     if (isAndroid) {
-      _eventSub = _eventChannel.receiveBroadcastStream().listen(
-        (event) {
-          if (event is Map && onNativeEvent != null) {
-            onNativeEvent!(Map<String, dynamic>.from(event));
-          }
-        },
-        onError: (_) {},
-      );
+      _eventSub = _eventChannel.receiveBroadcastStream().listen((event) {
+        if (event is Map) onNativeEvent?.call(Map<String, dynamic>.from(event));
+      }, onError: (_) {});
     }
-
-    // Also listen for method callbacks invoked from native -> Dart (used by Windows C++ & Android)
+    // Native → Dart callbacks (Windows C++ and Android).
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'onNativeEvent' && call.arguments is Map) {
         onNativeEvent?.call(Map<String, dynamic>.from(call.arguments as Map));
@@ -107,196 +172,86 @@ class NativePlatformBridge {
     _eventSub = null;
   }
 
-  Future<PlatformPermissionStatus> getStatus() async {
-    if (!isAndroid && !isWindows) return const PlatformPermissionStatus();
-    try {
-      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getStatus');
-      return PlatformPermissionStatus.fromMap(res);
-    } catch (_) {
-      return const PlatformPermissionStatus();
-    }
-  }
+  Future<PlatformPermissionStatus> getStatus() async =>
+      PlatformPermissionStatus.fromMap(
+        await _invoke<Map<dynamic, dynamic>>('getStatus'),
+      );
 
-  Future<TtsDiagnostics> getTtsDiagnostics() async {
-    if (!isAndroid && !isWindows) return const TtsDiagnostics();
-    try {
-      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getTtsDiagnostics');
-      return TtsDiagnostics.fromMap(res);
-    } catch (_) {
-      return const TtsDiagnostics();
-    }
-  }
+  Future<TtsDiagnostics> getTtsDiagnostics() async => TtsDiagnostics.fromMap(
+    await _invoke<Map<dynamic, dynamic>>('getTtsDiagnostics'),
+  );
 
-  Future<void> openTtsSettings() async {
-    if (!isAndroid && !isWindows) return;
-    try {
-      await _channel.invokeMethod('openTtsSettings');
-    } catch (_) {}
-  }
+  Future<void> openTtsSettings() => _invoke('openTtsSettings');
 
-  /// Fetches any buffered Android notifications captured while the Flutter UI was closed,
-  /// plus any pending shared text or alarm action.
-  Future<List<Map<String, dynamic>>> drainPendingEvents() async {
-    if (!isAndroid) return const [];
-    try {
-      final list = await _channel.invokeMethod<List<dynamic>>('drainPendingEvents');
-      if (list == null) return const [];
-      return list
-          .whereType<Map<dynamic, dynamic>>()
-          .map((m) => Map<String, dynamic>.from(m))
-          .toList();
-    } catch (_) {
-      return const [];
-    }
-  }
+  /// Notifications, shared text and alarm actions Android buffered while the
+  /// Flutter UI was closed.
+  Future<List<Map<String, dynamic>>> drainPendingEvents() async => _maps(
+    await _android<List<dynamic>>('drainPendingEvents'),
+    Map<String, dynamic>.from,
+  );
 
-  /// Syncs watched Android package names to native SharedPreferences so the background
-  /// NotificationListenerService filters accurately even when Flutter UI is closed.
-  Future<void> updateAndroidWatchedPackages(List<String> packages) async {
-    if (!isAndroid) return;
-    try {
-      await _channel.invokeMethod('setWatchedPackages', {'packages': packages});
-    } catch (_) {}
-  }
+  /// Lets the background NotificationListenerService filter by package even
+  /// when the Flutter UI is closed.
+  Future<void> updateAndroidWatchedPackages(List<String> packages) =>
+      _android('setWatchedPackages', {'packages': packages});
 
-  Future<void> openNotificationListenerSettings() async {
-    if (!isAndroid) return;
-    try {
-      await _channel.invokeMethod('openNotificationListenerSettings');
-    } catch (_) {}
-  }
+  Future<void> openNotificationListenerSettings() =>
+      _android('openNotificationListenerSettings');
 
-  Future<void> requestPostNotificationsPermission() async {
-    if (!isAndroid) return;
-    try {
-      await _channel.invokeMethod('requestPostNotifications');
-    } catch (_) {}
-  }
+  Future<void> requestPostNotificationsPermission() =>
+      _android('requestPostNotifications');
 
-  Future<void> openExactAlarmSettings() async {
-    if (!isAndroid) return;
-    try {
-      await _channel.invokeMethod('openExactAlarmSettings');
-    } catch (_) {}
-  }
+  Future<void> openExactAlarmSettings() => _android('openExactAlarmSettings');
 
-  Future<void> requestIgnoreBatteryOptimizations() async {
-    if (!isAndroid) return;
-    try {
-      await _channel.invokeMethod('requestIgnoreBatteryOptimizations');
-    } catch (_) {}
-  }
+  Future<void> requestIgnoreBatteryOptimizations() =>
+      _android('requestIgnoreBatteryOptimizations');
 
-  /// Schedules a native exact alarm on Android (survives Doze mode and phone reboot).
-  Future<void> scheduleNativeAlarm({
-    required String taskId,
-    required String title,
-    required String remark,
-    String originalMessage = '',
-    String eventTimeText = '',
-    String spokenText = '',
-    String spokenLang = 'en',
-    required String sourceLabel,
-    required String sender,
+  /// Schedules an exact Android alarm (survives Doze and reboots).
+  Future<void> scheduleNativeAlarm(
+    CallAlarmDetails alarm, {
     required int triggerAtMs,
     required bool isCallStyle,
-    bool playRingtone = true,
-    required bool speakAloud,
-    required bool vibrate,
-    required String languageCode,
-  }) async {
-    if (!isAndroid) return;
-    try {
-      await _channel.invokeMethod('scheduleAlarm', {
-        'taskId': taskId,
-        'title': title,
-        'remark': remark,
-        'originalMessage': originalMessage,
-        'eventTimeText': eventTimeText,
-        'spokenText': spokenText,
-        'spokenLang': spokenLang,
-        'sourceLabel': sourceLabel,
-        'sender': sender,
-        'triggerAtMs': triggerAtMs,
-        'isCallStyle': isCallStyle,
-        'playRingtone': playRingtone,
-        'speakAloud': speakAloud,
-        'vibrate': vibrate,
-        'languageCode': languageCode,
-      });
-    } catch (_) {}
-  }
+  }) => _android('scheduleAlarm', {
+    ...alarm.toMap(),
+    'triggerAtMs': triggerAtMs,
+    'isCallStyle': isCallStyle,
+  });
 
-  Future<void> cancelNativeAlarm(String taskId) async {
-    if (!isAndroid) return;
-    try {
-      await _channel.invokeMethod('cancelAlarm', {'taskId': taskId});
-    } catch (_) {}
-  }
+  Future<void> cancelNativeAlarm(String taskId) =>
+      _android('cancelAlarm', {'taskId': taskId});
 
-  /// Triggers an immediate native call-style alarm screen on Android or topmost ringing alert on Windows.
-  Future<void> triggerImmediateCallAlarm({
-    required String taskId,
-    required String title,
-    required String remark,
-    String originalMessage = '',
-    String eventTimeText = '',
-    String spokenText = '',
-    String spokenLang = 'en',
+  /// Rings now: the full-screen call on Android, the topmost alert on Windows.
+  Future<void> triggerImmediateCallAlarm(
+    CallAlarmDetails alarm, {
     String? neuralAudioPath,
-    required String sourceLabel,
-    required String sender,
-    bool playRingtone = true,
-    required bool speakAloud,
-    required bool vibrate,
-    required String languageCode,
     String? windowsWavPath,
   }) async {
-    try {
-      if (isAndroid) {
-        await _channel.invokeMethod('triggerCallNow', {
-          'taskId': taskId,
-          'title': title,
-          'remark': remark,
-          'originalMessage': originalMessage,
-          'eventTimeText': eventTimeText,
-          'spokenText': spokenText,
-          'spokenLang': spokenLang,
-          'neuralAudioPath': neuralAudioPath ?? '',
-          'sourceLabel': sourceLabel,
-          'sender': sender,
-          'playRingtone': playRingtone,
-          'speakAloud': speakAloud,
-          'vibrate': vibrate,
-          'languageCode': languageCode,
-        });
-      } else if (isWindows) {
-        await _channel.invokeMethod('startCallAlert', {
-          'title': title,
-          'body': remark.isNotEmpty
-              ? remark
-              : (originalMessage.isNotEmpty ? originalMessage : title),
-          'wavPath': windowsWavPath ?? '',
-          'playRingtone': playRingtone,
-          'speakText': speakAloud ? spokenText : '',
-          'speakLang': spokenLang,
-          'neuralAudioPath': speakAloud ? (neuralAudioPath ?? '') : '',
-          'languageCode': languageCode,
-        });
-      }
-    } catch (_) {}
+    if (isAndroid) {
+      await _invoke('triggerCallNow', {
+        ...alarm.toMap(),
+        'neuralAudioPath': neuralAudioPath ?? '',
+      });
+      return;
+    }
+    final a = alarm;
+    await _invoke('startCallAlert', {
+      'title': a.title,
+      'body': [
+        a.remark,
+        a.originalMessage,
+        a.title,
+      ].firstWhere((s) => s.isNotEmpty, orElse: () => a.title),
+      'wavPath': windowsWavPath ?? '',
+      'playRingtone': a.playRingtone,
+      'speakText': a.speakAloud ? a.spokenText : '',
+      'speakLang': a.spokenLang,
+      'neuralAudioPath': a.speakAloud ? (neuralAudioPath ?? '') : '',
+      'languageCode': a.languageCode,
+    });
   }
 
-  /// Stops active ringtone / always-on-top call alert on Windows or Android.
-  Future<void> stopCallAlert() async {
-    try {
-      if (isWindows || isAndroid) {
-        await _channel.invokeMethod('stopCallAlert');
-      }
-    } catch (_) {}
-  }
+  Future<void> stopCallAlert() => _invoke('stopCallAlert');
 
-  /// Fires a standard system notification (tray balloon on Windows / notification on Android).
   /// Titles of notices this app showed recently, so the Windows notification
   /// watcher doesn't read the app's own pop-ups back in as new messages.
   final Map<String, DateTime> _recentOwnNoticeTitles = {};
@@ -315,92 +270,62 @@ class NativePlatformBridge {
     return key.isNotEmpty && _recentOwnNoticeTitles.containsKey(key);
   }
 
+  /// Shows a system notification (tray balloon on Windows).
   Future<void> showStandardNotice({
     required String title,
     required String body,
     String? taskId,
-  }) async {
+  }) {
     _recentOwnNoticeTitles[_noticeKey(title)] = DateTime.now();
-    try {
-      if (isAndroid || isWindows) {
-        await _channel.invokeMethod('showNotice', {
-          'title': title,
-          'body': body,
-          'taskId': taskId ?? '',
-        });
-      }
-    } catch (_) {}
+    return _invoke('showNotice', {
+      'title': title,
+      'body': body,
+      'taskId': taskId ?? '',
+    });
   }
 
-  /// Speaks text aloud using optional pre-synthesized Neural TTS WAV file or native OS TTS.
+  /// Plays a pre-synthesized neural TTS file, or speaks with the OS voice.
   Future<void> speakText(
     String text, {
     String languageCode = 'en',
     String? audioFilePath,
   }) async {
-    if (text.trim().isEmpty && (audioFilePath == null || audioFilePath.isEmpty)) {
-      return;
-    }
-    try {
-      if (isWindows || isAndroid) {
-        await _channel.invokeMethod('speakText', {
-          'text': text,
-          'languageCode': languageCode,
-          'audioFilePath': audioFilePath ?? '',
-        });
-      }
-    } catch (_) {}
+    if (text.trim().isEmpty && (audioFilePath ?? '').isEmpty) return;
+    await _invoke('speakText', {
+      'text': text,
+      'languageCode': languageCode,
+      'audioFilePath': audioFilePath ?? '',
+    });
   }
 
-  // -------------------- Windows-Specific Native Controls --------------------
+  // ───────────────────────── Windows only ─────────────────────────
 
   Future<void> configureWindowsTray({
     required bool minimizeToTrayOnClose,
     required bool startWithWindows,
-  }) async {
-    if (!isWindows) return;
-    try {
-      await _channel.invokeMethod('configureWindows', {
-        'minimizeToTrayOnClose': minimizeToTrayOnClose,
-        'startWithWindows': startWithWindows,
-      });
-    } catch (_) {}
-  }
+  }) => _invoke('configureWindows', {
+    'minimizeToTrayOnClose': minimizeToTrayOnClose,
+    'startWithWindows': startWithWindows,
+  }, isWindows);
 
-  /// Scans top-level desktop windows (read-only Win32 EnumWindows) for WeChat / QQ unread status.
-  Future<List<Map<String, String>>> getDesktopChatWindows() async {
-    if (!isWindows) return const [];
-    try {
-      final list = await _channel.invokeMethod<List<dynamic>>('getDesktopChatWindows');
-      if (list == null) return const [];
-      return list
-          .whereType<Map<dynamic, dynamic>>()
-          .map((m) => m.map((k, v) => MapEntry('$k', '$v')))
-          .toList();
-    } catch (_) {
-      return const [];
-    }
-  }
+  /// Read-only scan of top-level WeChat / QQ windows for unread badges.
+  Future<List<Map<String, String>>> getDesktopChatWindows() async => _maps(
+    await _invoke<List<dynamic>>('getDesktopChatWindows', null, isWindows),
+    (m) => m.map((k, v) => MapEntry('$k', '$v')),
+  );
 
-  /// Opens an HTTP/HTTPS URL in the platform's default browser (direct APK/installer download or GitHub Release page).
+  /// Opens an http(s) URL in the default browser.
   Future<bool> openUrl(String url) async {
     final trimmed = url.trim();
     if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
       return false;
     }
-    try {
-      if (isAndroid || isWindows) {
-        final ok = await _channel.invokeMethod<bool>('openUrl', {'url': trimmed});
-        return ok == true;
-      }
-    } catch (_) {}
-    return false;
+    return await _invoke<bool>('openUrl', {'url': trimmed}) == true;
   }
 
-  /// Launches the native OS installer for an already-downloaded update package:
-  /// - Android: opens system PackageInstaller via UpdateFileProvider (`content://`)
-  ///   or redirects to "Allow Unknown Apps" settings (`permissionRequired`).
-  /// - Windows x64: starts Inno Setup `.exe` (`/SILENT /CLOSEAPPLICATIONS`) and exits app.
+  /// Starts the OS installer for a downloaded update: the Android package
+  /// installer (or the "Install unknown apps" screen when permission is
+  /// missing), or the Inno Setup `.exe` on Windows, which then exits the app.
   Future<NativeInstallResult> installUpdatePackage(
     String filePath, {
     bool exitAppOnWindows = true,
@@ -414,29 +339,24 @@ class NativePlatformBridge {
     try {
       final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'installUpdate',
-        {
-          'filePath': filePath,
-          'exitApp': exitAppOnWindows,
-        },
+        {'filePath': filePath, 'exitApp': exitAppOnWindows},
       );
-      final statusStr = (res?['status'] as String? ?? '').trim();
+      final status = (res?['status'] as String? ?? '').trim();
       final msg = res?['message'] as String?;
-      if (statusStr == 'launched') {
-        return NativeInstallResult(
+      return switch (status) {
+        'launched' => NativeInstallResult(
           status: NativeInstallStatus.launched,
           message: msg,
-        );
-      }
-      if (statusStr == 'permission_required') {
-        return NativeInstallResult(
+        ),
+        'permission_required' => NativeInstallResult(
           status: NativeInstallStatus.permissionRequired,
           message: msg,
-        );
-      }
-      return NativeInstallResult(
-        status: NativeInstallStatus.error,
-        message: msg ?? 'Installer returned status: $statusStr',
-      );
+        ),
+        _ => NativeInstallResult(
+          status: NativeInstallStatus.error,
+          message: msg ?? 'Installer returned status: $status',
+        ),
+      };
     } catch (e) {
       return NativeInstallResult(
         status: NativeInstallStatus.error,
@@ -445,32 +365,15 @@ class NativePlatformBridge {
     }
   }
 
-  /// Opens Android "Install Unknown Apps" settings for Help to Watch.
-  Future<bool> openInstallPermissionSettings() async {
-    if (!isAndroid) return false;
-    try {
-      final ok = await _channel.invokeMethod<bool>(
-        'openInstallPermissionSettings',
-      );
-      return ok == true;
-    } catch (_) {
-      return false;
-    }
-  }
+  /// Opens Android's "Install unknown apps" setting for this app.
+  Future<bool> openInstallPermissionSettings() async =>
+      await _android<bool>('openInstallPermissionSettings') == true;
 
-  /// Clears native notification dedupe cache on Android so re-tested messages are captured cleanly.
-  Future<void> clearNotificationDedupe() async {
-    if (!isAndroid) return;
-    try {
-      await _channel.invokeMethod('clearNotificationDedupe');
-    } catch (_) {}
-  }
+  /// Clears Android's notification dedupe cache so re-tested messages are
+  /// captured again.
+  Future<void> clearNotificationDedupe() => _android('clearNotificationDedupe');
 
-  /// Requests Android to immediately rebind NotificationListenerService after permission grant.
-  Future<void> requestRebindNotificationListener() async {
-    if (!isAndroid) return;
-    try {
-      await _channel.invokeMethod('requestRebindNotificationListener');
-    } catch (_) {}
-  }
+  /// Asks Android to rebind the NotificationListenerService right away.
+  Future<void> requestRebindNotificationListener() =>
+      _android('requestRebindNotificationListener');
 }
